@@ -4,6 +4,14 @@
 <meta name="claude:search" content="Gra wieloosobowa na telefony: oblężenie zamku w zimowej scenerii, 1 na 1 albo 2 na 2. Gracze dołączają kodem QR lub linkiem, zarabiają złoto, wysyłają wojsko dwiema ścieżkami, ulepszają jednostki, kopalnię i wieże. Tower defense, lane battler, losowe augmenty i comba, strategia czasu rzeczywistego z botami.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#12332d">
+<meta property="og:type" content="website"><meta property="og:locale" content="pl_PL">
+<meta property="og:title" content="Zimowe oblężenie: dołącz do bitwy!">
+<meta property="og:description" content="Gra na telefony, 1 na 1 albo 2 na 2. Wyślij wojsko, traf dobre combo i zburz zamek rywala. Bez instalacji i bez konta.">
+<meta property="og:url" content="https://michaldzygalo.github.io/zimowe-oblezenie/"><meta property="og:image" content="https://michaldzygalo.github.io/zimowe-oblezenie/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="Gra na telefony, 1 na 1 albo 2 na 2: wojsko, comba, augmenty i oblężenie zamku.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Oblężenie">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Grenze:wght@800&display=swap">
 <style>
 :root{color-scheme:dark;--pine:#12332d;--pine2:#1d4a41;--pine3:#2a6256;--ink:#fff8ea;--gold:#ffc83d;--red:#e2492f;--blue:#3f83e6;--snow:#f6f0e4}
@@ -17,10 +25,11 @@ button{border:0;border-radius:12px;min-height:46px;padding:8px 14px;background:v
 button:active{transform:translateY(2px)}button:disabled{opacity:.58}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .go{background:var(--gold);color:#2b1d00;font-size:20px;min-height:54px}
-#hud{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;padding:8px 12px}
+#hud{display:grid;grid-template-columns:1fr auto 1fr 44px;gap:8px;align-items:center;padding:8px 12px}
 .bar{height:22px;border-radius:7px;background:#0a201c;overflow:hidden;position:relative;font-size:14px;font-weight:800;text-align:center;line-height:22px}
 .bar i{position:absolute;inset:0;transform-origin:left;transition:transform .2s}.bar b{position:relative}
 #b0 i{background:var(--blue)}#b1 i{background:var(--red);transform-origin:right}
+#menuB{min-height:40px;padding:0;display:grid;place-content:center;gap:4px}#menuB i{width:20px;height:3px;border-radius:2px;background:var(--ink)}
 #clock{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
 #field{flex:1;min-height:0;position:relative}
 canvas{display:block}#cv{position:absolute;inset:0;width:100%;height:100%}
@@ -33,7 +42,7 @@ canvas{display:block}#cv{position:absolute;inset:0;width:100%;height:100%}
 #top button[aria-pressed=true]{background:var(--snow);color:var(--pine)}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .card{background:var(--pine2);padding:5px 6px;min-height:68px;display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;text-align:left;line-height:1.1;font-size:14px;gap:3px;box-shadow:0 3px 0 #0a201c}
-.card canvas{width:42px;height:46px}.card em{display:block;font-style:normal;color:var(--gold);font-weight:800;font-size:18px}
+.card canvas{width:38px;height:42px}#send .card{grid-template-columns:38px minmax(0,1fr);position:relative;gap:1px 4px;padding:4px 6px 5px}#send small{grid-column:1/-1;text-align:center}#send u{position:absolute;left:5px;top:4px;text-decoration:none;font-size:13px;font-weight:800;color:var(--gold)}#panel.hold{opacity:.5;pointer-events:none}.card em{display:block;font-style:normal;color:var(--gold);font-weight:800;font-size:18px}
 .card small{display:block;font-size:13px;font-weight:500}
 #up .card{min-height:52px;grid-template-columns:minmax(0,1fr);padding:4px 8px}
 #top button{padding:8px 10px}
@@ -47,7 +56,8 @@ h2{font:800 38px/1 "Grenze",Georgia,serif;margin:0;text-align:center}
 .box{background:var(--pine);border-radius:20px;padding:16px;display:grid;gap:10px;box-shadow:0 8px 30px #0008}
 label{font-weight:700}input{width:100%;border:2px solid var(--pine3);background:#0a201c;border-radius:12px;min-height:48px;padding:8px 14px;font-size:18px;user-select:text;-webkit-user-select:text}
 .row{display:flex;gap:8px}.row>*{flex:1}
-#lobby,#end{background:var(--pine);gap:13px}#end{background:#12332de8;justify-content:center;text-align:center}
+#lobby,#end,#menu,#pause{background:var(--pine);gap:13px}#end,#menu,#pause{background:#12332df2;justify-content:center;text-align:center}
+#menu,#pause{z-index:4}#offer p{padding:14px 6px;font-size:18px}
 #qr{background:#fff;border-radius:16px;padding:12px;width:min(56vw,230px);margin:auto}#qr svg{display:block;width:100%}
 #code{font-size:30px;font-weight:800;letter-spacing:.14em;text-align:center;line-height:1;text-transform:uppercase}
 #slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -58,7 +68,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <main id="app">
- <div id="hud"><div class="bar" id="b0"><i></i><b></b></div><div id="clock">0:00</div><div class="bar" id="b1"><i></i><b></b></div></div>
+ <div id="hud"><div class="bar" id="b0"><i></i><b></b></div><div id="clock">0:00</div><div class="bar" id="b1"><i></i><b></b></div><button id="menuB" aria-label="Menu"><i></i><i></i><i></i></button></div>
  <div id="field"><canvas id="cv" aria-label="Pole bitwy. Dotknij ścieżki, żeby wybrać kierunek ataku."></canvas><div id="say" role="status"><span></span></div></div>
  <div id="panel">
   <div id="top"><div id="gold"><span>0</span><small></small></div><button id="tabU" aria-pressed="true">Wojsko</button><button id="tabL" aria-pressed="false">Ulepsz</button><button id="tabC" aria-pressed="false">Combo</button></div>
@@ -75,17 +85,20 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
   </div>
  </section>
  <section class="screen" id="lobby" hidden>
+  <h2 id="soloT">Trening</h2>
   <div id="invite" style="display:grid;gap:10px"><div id="qr"></div><p id="code"></p><button id="copy">Kopiuj link</button><p class="dim" id="url" hidden></p></div>
   <div class="row seg" id="mode"><button data-m="1">1 na 1</button><button data-m="2">2 na 2</button></div>
-  <div class="row seg" id="len"><button data-l="0">Normalna, ok. 6 min</button><button data-l="1">Długa, ok. 8 min</button></div>
+  <div class="row seg" id="len"><button data-l="0">Normalna, 7 min</button><button data-l="1">Długa, 10 min</button></div>
   <div id="slots"></div>
   <div class="row seg" id="diff"><button data-d="0.7">Bot łatwy</button><button data-d="1">Średni</button><button data-d="1.35">Trudny</button></div>
   <button class="go" id="start">Zaczynamy</button>
   <p class="dim" id="hint"></p>
-  <button id="leave">Wyjdź</button>
+  <div class="row"><button class="snd"></button><button class="leave">Wyjdź</button></div>
  </section>
- <section id="offer" hidden aria-label="Wybór augmentu"><b>Wybierz augment</b><div id="picks"></div><button id="reroll"></button></section>
- <section class="screen" id="end" hidden><h1 id="res"></h1><p id="stats"></p><button class="go" id="again">Rewanż</button><p class="dim" id="wait">Gospodarz może uruchomić rewanż.</p></section>
+ <section id="offer" hidden aria-label="Wybór augmentu"><b id="pickT"></b><div id="picks"></div><button id="reroll"></button></section>
+ <section class="screen" id="end" hidden><h1 id="res"></h1><p id="stats"></p><button class="go" id="again">Rewanż</button><p class="dim" id="wait">Gospodarz może uruchomić rewanż.</p><button id="toLobby">Zmień ustawienia</button><button class="leave">Wyjdź</button></section>
+ <section class="screen" id="menu" hidden><h2>Menu</h2><p id="menuT"></p><button class="go" id="resume">Wracam do gry</button><button class="snd"></button><button class="leave" id="menuQ">Wyjdź z gry</button></section>
+ <section class="screen" id="pause" hidden><h2>Pauza</h2><p id="pauseT" role="status"></p><button class="leave">Wyjdź z gry</button></section>
 </main>
-<script src="qrcode.js"></script><script src="game.js"></script><script src="draw.js"></script><script src="net.js"></script><script src="app.js"></script>
+<script src="qrcode.js?v=2"></script><script src="game.js?v=2"></script><script src="draw.js?v=2"></script><script src="net.js?v=2"></script><script src="app.js?v=2"></script>
 </body></html>

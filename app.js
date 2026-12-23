@@ -37,8 +37,9 @@ function order(id, c) {
   else if (game && H.ph === 1 && i >= 0) G.command(game, i, c);
 }
 const away = id => id !== tabId && Date.now() - (H.people.get(id)?.at || 0) > 8000;
+const halted = () => document.hidden || (!net && !$('menu').hidden); // gospodarz odszedł albo trening w menu
 function publish() {
-  const s = { v: 1, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
+  const s = { v: 2, z: net && document.hidden ? 1 : 0, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
   if (game) s.g = G.snapshot(game);
   if (s.g && JSON.stringify(s).length > 3600) s.g.f = [];
   net?.send(s); receive(s);
@@ -49,12 +50,15 @@ function begin() {
 function runHost() {
   let last = performance.now(), acc = 0;
   loops = [setInterval(() => {
-    const now = performance.now(); acc = Math.min(1.5, acc + (now - last) / 1000); last = now;
+    const now = performance.now(); acc = Math.min(1.5, acc + (now - last) / 1000);
+    if (now - last > 3000 || halted()) { acc = 0; for (const p of H.people.values()) p.at = Date.now(); } // po uśpieniu nikogo nie wyrzucaj
+    last = now;
     if (H.ph !== 1) { acc = 0; return; }
     game.players.forEach((p, i) => { p.bot = !H.seats[i] || away(H.seats[i]); });
     while (acc >= 0.05) { G.step(game, 0.05); acc -= 0.05; }
     if (game.win >= 0) H.ph = 2;
   }, 50), setInterval(() => {
+    if (halted()) return;
     if (H.ph !== 1) for (const [id] of H.people) if (away(id)) { const i = H.seats.indexOf(id); if (i >= 0) H.seats[i] = null; H.people.delete(id); }
     if (H.ph === 1 || ++H.slow % 4 === 0) publish();
   }, 120)];
@@ -66,7 +70,7 @@ async function hostGame(online) {
     try { net = await Net.host(code, admit); break; } catch (e) { if (!e.taken || n > 4) { isHost = false; H = null; throw e; } }
   }
   admit({ id: tabId, n: nick(), k: 1 }); runHost();
-  if (online) { showInvite(); publish(); } else begin();
+  if (online) { showInvite(); } publish();
 }
 
 // ---------- gracz ----------
@@ -78,13 +82,20 @@ function send(c) {
 }
 async function joinGame(c) {
   code = c; isHost = false; queue = [];
-  net = await Net.join(c, s => { if (s && s.v === 1) { seen = Date.now(); receive(s); } }, m => { if (!st) $('msg').textContent = m; else say(m); });
-  loops = [setInterval(hello, 1500), setInterval(() => { if (st && Date.now() - seen > 6000) say('Brak kontaktu z telefonem gospodarza…'); }, 2000)];
+  net = await Net.join(c, s => { if (s && s.v === 2) { if (s.x) { quit(); $('msg').textContent = 'Gospodarz zakończył grę.'; return; } seen = Date.now(); receive(s); lost(); } }, m => { if (!st) $('msg').textContent = m; else say(m); });
+  loops = [setInterval(hello, 1500), setInterval(() => { lost(); if (st && Date.now() - Math.max(seen, poked) > 10000) { poked = Date.now(); net?.poke?.(); } }, 1000)];
   setTimeout(() => { if (!st && net) $('msg').textContent = 'Wciąż szukam gry. Czy gospodarz ma ją otwartą?'; }, 9000);
   setTimeout(hello, 300);
 }
+let poked = 0;
+function lost() {
+  const quiet = !!st && !isHost && Date.now() - seen > 3500, away = !!st && !isHost && !!st.z;
+  show('pause', quiet || away);
+  if (away || quiet) text('pauseT', away ? 'Gospodarz wyszedł z gry. Bitwa stoi i ruszy, gdy wróci.' : 'Brak kontaktu z telefonem gospodarza. Bitwa ruszy, gdy połączenie wróci.');
+}
 function quit() {
-  if (!isHost) hello({ bye: 1 });
+  if (isHost) net?.send({ v: 2, x: 1 }); else hello({ bye: 1 });
+  show('menu', false); show('pause', false);
   loops.forEach(clearInterval); loops = []; const n = net; setTimeout(() => n?.close(), 300);
   net = H = game = st = null; isHost = false; view.clear(); busy(false); $('msg').textContent = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch {} screens(); $('joinrow').hidden = false; $('create').textContent = 'Stwórz grę';
 }
@@ -95,8 +106,8 @@ const flip = () => mySlot() >= 0 && mySlot() % 2 === 1;
 let lastPh = -1, lastN = 0;
 function receive(s) {
   if (s.n === lastN && st) return; lastN = s.n;
-  const old = st; st = s;
-  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
+  const old = st; st = s; if (s.ph !== 1) show('menu', false);
+  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
   if (s.g && s.ph > 0) absorb(s.g);
   if (s.ph !== lastPh) { lastPh = s.ph; if (s.ph === 2) beep(mySlot() % 2 === s.g.win ? [523, 659, 784] : [330, 262, 196], 0.22); }
   screens();
@@ -115,18 +126,18 @@ const show = (id, on) => { $(id).hidden = !on; };
 const text = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
 function screens() {
   const ph = st ? st.ph : -1, me = mySlot();
-  show('home', !st); show('lobby', ph === 0); show('end', ph === 2); show('hud', ph > 0); show('panel', ph === 1 && me >= 0); show('offer', ph === 1 && me >= 0 && st.g.P[me][11].length > 0);
+  show('home', !st); show('lobby', ph === 0); show('end', ph === 2); show('hud', ph > 0); show('panel', ph === 1 && me >= 0); show('offer', ph === 1 && st.g.h > 0);
   if (ph === 0) lobby(); else sig = '';
   if (ph > 0) hud();
   if (ph === 2) {
     const g = st.g; text('res', me < 0 ? (g.win ? 'Czerwoni wygrali' : 'Niebiescy wygrali') : me % 2 === g.win ? 'Zwycięstwo!' : 'Zamek padł');
-    text('stats', me < 0 ? '' : `Wysłane jednostki: ${g.P[me][9]}. Pokonani wrogowie: ${g.P[me][10]}. Comba: ${g.P[me][13][1]}.`); show('again', isHost); show('wait', !isHost);
+    text('stats', me < 0 ? '' : `Wysłane jednostki: ${g.P[me][9]}. Pokonani wrogowie: ${g.P[me][10]}. Comba: ${g.P[me][13][1]}.`); show('again', isHost); show('wait', !isHost); show('toLobby', isHost);
   }
 }
 let sig = '';
 function lobby() {
   const s = JSON.stringify([st.sl, st.m, st.d, st.l]); if (s === sig) return; sig = s;
-  show('invite', !!net); show('mode', isHost); show('len', isHost);
+  show('invite', !!net); show('soloT', !net); show('mode', isHost); show('len', isHost);
   document.querySelectorAll('#len button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.l === st.l)); show('diff', isHost && st.sl.some(x => !x)); show('start', isHost);
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === st.m));
   document.querySelectorAll('#diff button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.d === st.d));
@@ -135,7 +146,7 @@ function lobby() {
     b.className = 's' + i % 2 + (p ? '' : ' empty') + (p && p[0] === tabId ? ' me' : ''); b.textContent = p ? p[1] : 'Komputer';
     sm.textContent = p ? (p[0] === tabId ? 'to ty' : i % 2 ? 'czerwoni' : 'niebiescy') : 'dotknij, żeby usiąść'; b.append(sm); b.onclick = () => { if (!p) send(['sit', i]); }; return b;
   }));
-  text('hint', isHost ? 'Puste miejsca zajmie komputer. Nie blokuj tego telefonu w trakcie gry, bo to on prowadzi bitwę.' : 'Czekamy, aż gospodarz zacznie.');
+  text('hint', !net ? 'Puste miejsca zajmie komputer.' : isHost ? 'Puste miejsca zajmie komputer. Nie blokuj tego telefonu w trakcie gry, bo to on prowadzi bitwę.' : 'Czekamy, aż gospodarz zacznie.');
 }
 function showInvite() {
   const link = Net.url(code), q = qrcode(0, 'M'); q.addData(link); q.make();
@@ -147,7 +158,10 @@ function hud() {
   text('clock', `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`);
   if (st.ph === 1 && t >= G.LEN[g.len].sudden && warned < 1) { warned = 1; say('Nagła śmierć: zamki tracą dwa razy więcej!', 4000); }
   if (st.ph === 1 && t >= G.LEN[g.len].burn && warned < 2) { warned = 2; say('Zamki płoną!', 4000); }
-  if (me < 0 || st.ph !== 1) return;
+  if (st.ph !== 1) return;
+  const picking = me >= 0 && g.P[me][11].length > 0; $('panel').classList.toggle('hold', g.h > 0);
+  text('pickT', picking ? `Wybierz augment (${g.h} s)` : `Pozostali wybierają augmenty (${g.h} s)`); show('picks', picking); show('reroll', picking);
+  if (me < 0) return;
   const [gold, mine, ...r] = g.P[me], [offer, aug, cb] = r.slice(9), full = r[6] >= G.CAP;
   text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + (aug.includes(0) ? 3 : 0)).replace('.', ',')}/s`);
   if (cb[1] > combos) { combos = cb[1]; const c = G.COMBO[cb[0]]; say(`Combo: ${c.name}! ${c.tip}`); beep([440, 554, 659], 0.09); }
@@ -157,8 +171,24 @@ function hud() {
   }
   text('reroll', `Losuj inne za ${G.REROLL} złota`); $('reroll').disabled = gold < G.REROLL;
   const as = aug.join(); if (as !== owned) { owned = as; comboList(aug); }
-  cards.forEach((c, t) => { c.b.disabled = gold < U[t].cost || full; text2(c.lv, `poz. ${r[t]}`); });
-  ups.forEach(u => { const [cost, now] = u.info(mine, r, g, me % 2); u.b.disabled = cost === null || gold < cost; text2(u.cost, cost === null ? 'maks.' : cost); text2(u.now, now); });
+  cards.forEach((c, t) => { c.b.disabled = gold < U[t].cost || full; text2(c.lv, r[t] > 1 ? 'p. ' + r[t] : ''); });
+  ups.forEach(u => { const [cost, now, off] = u.info(mine, r, g, me % 2); u.b.disabled = off || cost === null || gold < cost; text2(u.cost, cost === null ? 'maks.' : cost); text2(u.now, now); });
+  if (!g.h) tips(g, me, mine, gold, cb);
+}
+// Podpowiedzi: każda raz na telefon, w chwili, gdy się przydaje.
+let tipAt = 0; const known = new Set((store('ob-tips') || '').split(','));
+function tips(g, me, mine, gold, cb) {
+  if (g.T < tipAt + 7) return;
+  const enemy = t => { for (const v of view.values()) if (v.t === t && v.side !== me % 2) return true; };
+  const tip = [
+    ['kopalnia', g.T > 7 && mine === 1 && gold >= G.mineCost(1), 'Zakładka Ulepsz: kopalnia daje więcej złota'],
+    ['smok', enemy(5), 'Leci smok! Wyślij łuczników'], ['rycerz', enemy(3), 'Idzie rycerz! Zatrzyma go pikinier'], ['katapulta', enemy(4), 'Katapulta! Dogoni ją rycerz'],
+    ['combo', g.T > 35 && !cb[1], 'Combo: miecznik, pikinier, łucznik po kolei na jedną ścieżkę'],
+  ].find(([k, on]) => on && !known.has(k));
+  if (tip) { tipAt = g.T; known.add(tip[0]); store('ob-tips', [...known].join()); say(tip[2], 5500); }
+}
+function spend(cost) { // pokaż wydane złoto od razu, zanim wróci stan od gospodarza
+  const p = st?.g?.P[mySlot()]; if (!p || p[0] < cost) return false; p[0] -= cost; hud(); return true;
 }
 let combos = 0, offered = '', owned = null;
 function comboList(aug) {
@@ -170,16 +200,16 @@ const text2 = (e, v) => { v = String(v); if (e.textContent !== v) e.textContent 
 // ---------- karty ----------
 const make = (tag, txt) => Object.assign(document.createElement(tag), { textContent: txt || '' });
 const cards = U.map((d, t) => {
-  const b = make('button'), cv = make('canvas'), box = make('span', d.name), cost = make('em', d.cost), lv = make('small');
-  b.className = 'card'; cv.width = 126; cv.height = 138; box.append(cost, lv); b.append(cv, box); b.title = d.tip;
-  b.onclick = () => { send(['u', t, lane]); beep([300 + t * 40], 0.05); }; $('send').append(b); return { b, cv, lv };
+  const b = make('button'), cv = make('canvas'), box = make('span', d.name), cost = make('em', d.cost), lv = make('u'), tip = make('small', d.short);
+  b.className = 'card'; cv.width = 126; cv.height = 138; box.append(cost); b.append(cv, box, tip, lv); b.title = d.tip;
+  b.onclick = () => { if (!spend(d.cost)) return; send(['u', t, lane]); beep([300 + t * 40], 0.05); }; $('send').append(b); return { b, cv, lv };
 });
 function paintCards(side) { cards.forEach(({ cv }, t) => { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 126, 138); const s = t > 2 ? 2.7 : 3.9; c.setTransform(s, 0, 0, s, t === 5 ? 60 : t > 1 ? 52 : 60, 126); Draw.unit(c, t, side, 0.2, 0, false); }); }
 const ups = [
   ...U.map((d, t) => ({ name: d.name, cmd: () => ['l', t], info: (m, r) => [r[t] < G.MAXLV ? G.upCost(t, r[t]) : null, `poz. ${r[t]}, ${d.tip}`] })),
   { name: 'Kopalnia', cmd: () => ['m'], info: m => [m < G.MAXMINE ? G.mineCost(m) : null, `poz. ${m}, +2,5/s`] },
   { name: 'Wieża', cmd: () => ['t', lane], info: (m, r, g, s) => { const lv = g.w[s * 2 + lane][0]; return [lv < G.MAXTOWER ? G.towerCost(lv) : null, lv ? `poz. ${lv}, ta ścieżka` : 'na tej ścieżce']; } },
-  { name: 'Naprawa', cmd: () => ['r'], info: (m, r, g, s) => [g.c[s] < g.cm ? G.REPAIR : null, '+10% zamku'] },
+  { name: 'Naprawa', cmd: () => ['r'], info: (m, r, g, s) => [G.REPAIR, g.c[s] < g.cm ? '+10% zamku' : 'zamek cały', g.c[s] >= g.cm] },
 ].map(u => { const b = make('button'), box = make('span', u.name + ' '), cost = make('em'), now = make('small'); cost.style.display = 'inline'; b.className = 'card'; box.append(cost, now); b.append(box); b.onclick = () => { send(u.cmd()); beep([520, 700], 0.06); }; $('up').append(b); return { ...u, b, cost, now }; });
 function setTab(t) { tab = t; show('send', t === 'u'); show('up', t === 'l'); show('combos', t === 'c'); $('tabC').setAttribute('aria-pressed', t === 'c'); $('tabU').setAttribute('aria-pressed', t === 'u'); $('tabL').setAttribute('aria-pressed', t === 'l'); }
 $('tabU').onclick = () => setTab('u'); $('tabL').onclick = () => setTab('l'); $('tabC').onclick = () => setTab('c'); $('reroll').onclick = () => send(['x']);
@@ -245,9 +275,9 @@ cv.addEventListener('pointerdown', e => { if (st?.ph !== 1 || mySlot() < 0) retu
 
 // ---------- drobiazgi ----------
 let sayT; function say(m, ms = 2500) { $('say').firstChild.textContent = m; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => { $('say').style.opacity = 0; }, ms); }
-let ac; function beep(notes, len) { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + i * len; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, s); g.gain.exponentialRampToValueAtTime(0.001, s + len); o.connect(g).connect(ac.destination); o.start(s); o.stop(s + len); }); } catch {} }
+let muted = store('ob-mute') === '1', ac; function beep(notes, len) { if (muted) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + i * len; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, s); g.gain.exponentialRampToValueAtTime(0.001, s + len); o.connect(g).connect(ac.destination); o.start(s); o.stop(s + len); }); } catch {} }
 let lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && st) awake(); });
+document.addEventListener('visibilitychange', () => { if (st && !document.hidden) awake(); if (isHost && H && net) publish(); });
 const nick = () => $('nick').value.trim() || 'Gracz';
 const busy = on => { for (const b of ['create', 'join', 'solo']) $(b).disabled = on; };
 async function attempt(fn, m) { store('ob-nick', nick()); busy(true); $('msg').textContent = m; awake(); beep([440], 0.05); try { await fn(); } catch (e) { $('msg').textContent = e.message || 'Coś poszło nie tak. Spróbuj ponownie.'; busy(false); } }
@@ -261,7 +291,12 @@ $('copy').onclick = async () => { const link = Net.url(code); if (navigator.shar
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { H.m = +b.dataset.m; if (H.m === 1) H.seats[2] = H.seats[3] = null; publish(); });
 document.querySelectorAll('#len button').forEach(b => b.onclick = () => { H.l = +b.dataset.l; publish(); });
 document.querySelectorAll('#diff button').forEach(b => b.onclick = () => { H.d = +b.dataset.d; publish(); });
-$('start').onclick = begin; $('leave').onclick = quit;
-$('again').onclick = () => { if (!H) return; if (net) { H.ph = 0; game = null; publish(); } else begin(); };
+$('start').onclick = begin; document.querySelectorAll('.leave').forEach(b => b.onclick = quit);
+const sound = () => document.querySelectorAll('.snd').forEach(b => { b.textContent = muted ? 'Dźwięk: wyłączony' : 'Dźwięk: włączony'; });
+document.querySelectorAll('.snd').forEach(b => b.onclick = () => { muted = !muted; store('ob-mute', muted ? '1' : '0'); sound(); beep([520], 0.08); }); sound();
+$('menuB').onclick = () => { text('menuT', !net ? 'Trening jest wstrzymany.' : isHost ? 'Bitwa trwa dalej. Jeśli wyjdziesz, gra skończy się dla wszystkich.' : 'Bitwa trwa dalej. Jeśli wyjdziesz, zastąpi cię komputer.'); show('menu', true); };
+$('resume').onclick = () => show('menu', false);
+$('toLobby').onclick = () => { if (H) { H.ph = 0; game = null; publish(); } };
+$('again').onclick = () => { if (!H) return; begin(); };
 screens();
 }

@@ -1,0 +1,21 @@
+// Balans: skrypt gracza (kopalnia do poz. 4, potem jedno i to samo na jednej ścieżce) kontra bot.
+// node test/balance.js [comba|jednostki|augmenty|czas] [liczba gier]
+const G = require('../game.js'), what = process.argv[2] || 'comba', N = +process.argv[3] || 100;
+const DIFF = { 'łatwy': 0.7, 'średni': 1, 'trudny': 1.35 };
+function duel(seq, diff, len = 0) {
+  const g = G.create(1, [0, 1], diff, len), p = g.players[0]; let k = 0, wait = 0;
+  while (g.win < 0) {
+    G.step(g, 0.05);
+    if (p.offer.length) G.command(g, 0, ['a', p.offer[Math.random() * 3 | 0]]);
+    if ((wait -= 0.05) > 0) continue; wait = 0.4; // tempo zbliżone do człowieka
+    if (p.mine < 4) G.command(g, 0, ['m']);
+    else if (k || p.gold >= seq.reduce((a, t) => a + G.UNITS[t].cost, 0)) { if (G.command(g, 0, ['u', seq[k], 0])) k = (k + 1) % seq.length; }
+  }
+  return g.win === 0;
+}
+const row = (name, seq) => console.log(name.padEnd(14), Object.entries(DIFF).map(([d, v]) => { let w = 0; for (let i = 0; i < N; i++) w += duel(seq, v); return `${d} ${String(Math.round(100 * w / N)).padStart(3)}%`; }).join('  '));
+if (what === 'comba') G.COMBO.forEach(c => row(c.name, c.seq));
+if (what === 'jednostki') G.UNITS.forEach((u, t) => row(u.name, [t]));
+const bots = len => { const g = G.create(1, [1, 1], 1, len); while (g.win < 0) G.step(g, 0.05); return g; };
+if (what === 'augmenty') { const w = G.AUG.map(() => [0, 0]); for (let i = 0; i < N * 10; i++) { const g = bots(0); g.players.forEach(p => p.aug.forEach(a => { w[a][1]++; w[a][0] += g.win === p.side; })); } w.forEach(([a, b], i) => console.log(G.AUG[i][0].padEnd(16), Math.round(100 * a / b) + '%')); }
+if (what === 'czas') for (const l of [0, 1]) { const t = Array.from({ length: N }, () => bots(l).time).sort((a, b) => a - b); console.log(l ? 'długa' : 'normalna', 'min/med/max', ...[t[0], t[N >> 1], t[N - 1]].map(x => (x / 60).toFixed(1))); }

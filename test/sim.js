@@ -3,7 +3,7 @@ const G = require('../game.js'), A = require('assert');
 const run = (mode, diff, bots) => { const g = G.create(mode, bots || [1,1,1,1], diff); let mx = 0; while (g.win < 0 && g.time < 700) { G.step(g, .05); if (Math.round(g.time*20)%3==0) mx = Math.max(mx, JSON.stringify(G.snapshot(g)).length); } return { g, mx }; };
 let g = G.create(1, []);
 A(!G.command(g,0,['u',5,0])); A(G.command(g,0,['u',0,0])); A.equal(Math.round(g.players[0].gold),80);
-A(!G.command(g,0,['u',0,0]),'cooldown'); for (const bad of [null,['u'],['u',99,0],['u','__proto__',0],['l',-1],['t',2],['x'],['u',0,1.5]]) A(!G.command(g,0,bad));
+{const q=G.create(1,[]);q.players[0].gold=999;for(let i=0;i<4;i++)A.equal(G.command(q,0,['u',0,0]),true,'kolejka');A(!G.command(q,0,['u',0,0]),'pełna kolejka');for(let i=0;i<40;i++)G.step(q,.05);A.equal(q.players[0].sent,4);A.equal(q.players[0].combo[1],1)} for (const bad of [null,['u'],['u',99,0],['u','__proto__',0],['l',-1],['t',2],['x'],['u',0,1.5]]) A(!G.command(g,0,bad));
 A(!G.command(g,7,['m'])); A(!G.command(g,0,['r']),'pełny zamek');
 // pojedynki 1:1 za równe złoto
 const duel=(a,na,b,nb)=>{const g=G.create(1,[]);for(const[p,t,n]of[[0,a,na],[1,b,nb]])for(let i=0;i<n;i++){g.players[p].gold=999;g.players[p].cd=0;G.command(g,p,['u',t,0])}while(g.time<60&&new Set(g.units.map(u=>u.side)).size>1)G.step(g,.05);return g.units[0]?.side};
@@ -13,8 +13,8 @@ for (const m of part==="czas"||!part?[1,2]:[]) { const r=[...Array(60)].map(()=>
  A(r.every(x=>x.g.win>=0)); }
 {const r=run(1,1,[0,1]);console.log('bezczynny gracz przegrywa po',r.g.time|0);A.equal(r.g.win,1)}
 { // augmenty i comba
- const g=G.create(1,[]);while(g.time<16)G.step(g,.05);const p=g.players[0];A.equal(new Set(p.offer).size,3);A(!G.command(g,0,['a',99]));
- p.gold=999;A(G.command(g,0,['x']));const a=p.offer[0];A(G.command(g,0,['a',a]));A.deepEqual(p.aug,[a]);A(!G.command(g,0,['a',a]));p.aug=[];
+ const g=G.create(1,[]);while(!g.hold)G.step(g,.05);const p=g.players[0],t0=g.time;G.step(g,.05);A.equal(g.time,t0,'bitwa stoi');A(!G.command(g,0,['m']));A.equal(new Set(p.offer).size,3);A(!G.command(g,0,['a',99]));
+ p.gold=999;A(G.command(g,0,['x']));const a=p.offer[0];A(G.command(g,0,['a',a]));A.deepEqual(p.aug,[a]);A(!G.command(g,0,['a',a]));for(let i=0;i<210;i++)G.step(g,.05);A.equal(g.hold,0);A.equal(g.players[1].aug.length,1,'automatyczny wybór');A(g.time>t0);p.aug=[];g.units=[];
  for(const[k,c]of G.COMBO.entries()){for(const t of c.seq){p.gold=999;p.cd=0;A(G.command(g,0,['u',t,0]))}A.deepEqual(p.combo,[k,k+1],c.name);g.units=[];p.hist=[]}
  for(const l of[0,1,0]){p.gold=999;p.cd=0;G.command(g,0,['u',0,l])}A.equal(p.combo[1],G.COMBO.length,'różne ścieżki to nie combo');
 }

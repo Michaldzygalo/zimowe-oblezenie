@@ -2,7 +2,7 @@
 // host(code, onMsg) -> { send(stan) }   join(code, onState, onStatus) -> { send(wiadomość) }
 const Net = (() => {
   const HOSTED = 'https://claude.ai/artifact/LQuS1rkfLmPrFmBJaRkkqJ';
-  const inClaude = !!window.claude?.use, PRE = 'zimowe-oblezenie-1-';
+  const inClaude = !!window.claude?.use, PRE = 'zimowe-oblezenie-2-';
   const opts = window.PEER_OPTS || {};
   const load = src => new Promise((ok, no) => { if (window.Peer) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('Nie udało się wczytać gry. Odśwież stronę.')); document.head.append(s); });
   const url = code => (inClaude ? HOSTED : location.href.split('#')[0]) + '#' + code;
@@ -48,7 +48,7 @@ const Net = (() => {
       peer.on('error', e => { onStatus(e.type === 'peer-unavailable' ? 'Nie ma gry o tym kodzie. Szukam dalej…' : 'Łączę ponownie…'); again(); });
     };
     open();
-    return { send: m => { if (conn?.open) conn.send(m); }, close: () => { dead = true; clearTimeout(timer); peer?.destroy(); } };
+    return { send: m => { if (conn?.open) conn.send(m); }, poke: open, close: () => { dead = true; clearTimeout(timer); peer?.destroy(); } };
   }
   return { host, join, url, inClaude };
 })();
