@@ -8,7 +8,7 @@ const Net = (() => {
   const inClaude = !!window.claude?.use, PRE = 'zimowe-oblezenie-3-';
   const opts = window.PEER_OPTS || {}, BROKERS = window.MQTT_URLS || ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   const load = src => new Promise((ok, no) => { if (window.Peer) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('Nie udało się wczytać gry. Odśwież stronę.')); document.head.append(s); });
-  const VER = 4; // podbij razem z ?v= w index.html: link z numerem omija starą stronę w pamięci telefonu
+  const VER = 6; // podbij razem z ?v= w index.html: link z numerem omija starą stronę w pamięci telefonu
   const url = code => (inClaude ? HOSTED : location.origin + location.pathname + '?w=' + VER) + '#' + code;
 
   // Najmniejszy klient MQTT 3.1.1 (QoS 0), sam wznawia połączenie.

@@ -20,4 +20,13 @@ for (const m of part==="czas"||!part?[1,2]:[]) { const r=[...Array(60)].map(()=>
 }
 if(!part||part==="dluga"){const t=[...Array(30)].map(()=>{const g=G.create(1,[1,1],1,1);while(g.win<0)G.step(g,.05);return g.time}).sort((a,b)=>a-b);console.log('długa gra min/med/max',t[0]|0,t[15]|0,t[29]|0)}
 if(!part||part==="augmenty"){const w=G.AUG.map(()=>[0,0]);for(let i=0;i<900;i++){const{g}=run(1,1);g.players.forEach(p=>p.aug.forEach(a=>{w[a][1]++;w[a][0]+=g.win===p.side}))}console.log('wygrane z augmentem:',w.map(([a,b],i)=>G.AUG[i][0]+' '+Math.round(100*a/b)+'%').join(', '))}
+{const g=G.create(1,[]);g.max=1e9;g.castle=[1e9,1e9];while(g.time<1500){G.step(g,.05);g.castle=[1e9,1e9];if(g.hold)g.hold=.01}A(g.players[0].aug.length>=15&&new Set(g.players[0].aug).size===g.players[0].aug.length,'augmenty bez powtórek do końca '+g.players[0].aug.length)}
+{ // super
+ let n=0;for(let i=0;i<20000;i++){const g=G.create(1,[]);g.time=20;G.step(g,.05);n+=g.players[0].offer.some(a=>a>=G.SUPER)}console.log('losowania z super',(n/200).toFixed(1)+'%');A(n/200>1.6&&n/200<3.3);
+ for(const a of[19,20,21]){const g=G.create(1,[]);g.castle[0]=500;g.players[0].offer=[a,1,2];g.hold=5;A(G.command(g,0,['a',a]));A.deepEqual(g.news,[0,a,1]);if(a===19)A(g.players[0].gold>1000&&g.players[0].mine===G.MAXMINE);if(a===20)A(g.units[0].big);if(a===21)A(g.castle[0]===g.max&&g.towers[0].lv===3&&g.towers[1].lv===3)}
+}
+{ // legendarne: rzadkie, a Trzęsienie ziemi czyści pole i nie zabija zamku samo
+ let leg=0,all=0;for(let i=0;i<4000;i++){const g=G.create(1,[]);g.time=600;g.round=7;G.step(g,.05);all++;leg+=g.players[0].offer.some(a=>a>=G.LEGEND);A.equal(new Set(g.players[0].offer).size,3)}console.log('losowania z legendą w 8. rundzie',Math.round(100*leg/all)+'%');A(leg/all>.45&&leg/all<.68);
+ const g=G.create(1,[]);g.players[1].gold=999;G.command(g,1,['u',0,0]);g.castle[1]=100;g.players[0].offer=[18,1,2];g.hold=5;G.command(g,0,['a',18]);G.step(g,.05);A.equal(g.castle[1],1);A(g.units.every(u=>u.side===0||u.hp<=0));
+}
 console.log('OK');

@@ -48,7 +48,7 @@ canvas{display:block}#cv{position:absolute;inset:0;width:100%;height:100%}
 #top button{padding:8px 10px}
 #combos{max-height:182px;overflow-y:auto;display:grid;gap:5px}#combos div{display:flex;flex-wrap:wrap;gap:0 8px;background:var(--pine2);border-radius:9px;padding:5px 10px;font-size:15px;line-height:1.25}#combos b{color:var(--gold)}
 #offer{position:absolute;z-index:2;left:10px;right:10px;top:52px;background:#12332df2;border-radius:18px;padding:11px;display:grid;gap:8px;text-align:center;box-shadow:0 8px 30px #0008}
-#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#picks button{background:var(--snow);color:#17221f;padding:9px 6px;font-size:14px;line-height:1.15;font-weight:500;min-height:104px;display:flex;flex-direction:column;gap:5px}#picks b{font-size:16px;color:#96281a}#reroll{min-height:44px}
+#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#picks button{background:var(--snow);color:#17221f;padding:9px 6px;font-size:14px;line-height:1.15;font-weight:500;min-height:104px;display:flex;flex-direction:column;gap:5px}#picks b{font-size:16px;color:#96281a}#picks .leg{background:var(--gold);box-shadow:0 0 0 3px #fff8ea,0 0 22px var(--gold)}#picks .sup{background:#c2261b;color:#fff;box-shadow:0 0 0 4px var(--gold),0 0 40px 8px var(--gold);animation:glow .7s infinite alternate}#picks .sup b{color:var(--gold)}@keyframes glow{to{transform:scale(1.05)}}@media(prefers-reduced-motion:reduce){#picks .sup{animation:none}}#say.jack span{background:var(--gold);color:#2b1d00;font-size:25px;box-shadow:0 0 30px var(--gold)}#picks i{font-style:normal;font-weight:800;font-size:13px}#reroll{min-height:44px}
 .screen{position:absolute;inset:0;z-index:3;overflow-y:auto;padding:calc(20px + env(safe-area-inset-top)) 18px 22px;display:flex;flex-direction:column}
 h1{font:800 clamp(50px,16vw,76px)/.86 "Grenze",Georgia,serif;margin:0;color:var(--snow);text-shadow:0 3px 0 #0a201c,0 0 26px #0a201c;text-align:center}
 h2{font:800 38px/1 "Grenze",Georgia,serif;margin:0;text-align:center}
@@ -88,7 +88,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
   <h2 id="soloT">Trening</h2>
   <div id="invite" style="display:grid;gap:10px"><div id="qr"></div><p id="code"></p><button id="copy">Kopiuj link</button><p class="dim" id="url" hidden></p><p class="dim" id="netT"></p></div>
   <div class="row seg" id="mode"><button data-m="1">1 na 1</button><button data-m="2">2 na 2</button></div>
-  <div class="row seg" id="len"><button data-l="0">Normalna, 7 min</button><button data-l="1">Długa, 10 min</button></div>
+  <div class="row seg" id="len"><button data-l="0">Normalna, 5 min</button><button data-l="1">Długa, 9 min</button></div>
   <div id="slots"></div>
   <div class="row seg" id="diff"><button data-d="0.7">Bot łatwy</button><button data-d="1">Średni</button><button data-d="1.35">Trudny</button></div>
   <button class="go" id="start">Zaczynamy</button>
@@ -100,5 +100,5 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <section class="screen" id="menu" hidden><h2>Menu</h2><p id="menuT"></p><button class="go" id="resume">Wracam do gry</button><button class="snd"></button><button class="leave" id="menuQ">Wyjdź z gry</button></section>
  <section class="screen" id="pause" hidden><h2>Pauza</h2><p id="pauseT" role="status"></p><button class="leave">Wyjdź z gry</button></section>
 </main>
-<script src="qrcode.js?v=4"></script><script src="game.js?v=4"></script><script src="draw.js?v=4"></script><script src="net.js?v=4"></script><script src="app.js?v=4"></script>
+<script src="qrcode.js?v=6"></script><script src="game.js?v=6"></script><script src="draw.js?v=6"></script><script src="net.js?v=6"></script><script src="app.js?v=6"></script>
 </body></html>

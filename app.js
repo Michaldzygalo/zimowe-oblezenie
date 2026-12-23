@@ -118,7 +118,7 @@ function absorb(g) {
   const ids = new Set();
   for (let i = 0; i < g.u.length; i += 9) {
     const [id, t, own, ln, y, off, hp, lv, atk] = g.u.slice(i, i + 9); ids.add(id);
-    const v = view.get(id) || { y, seed: id * 0.7 }; view.set(id, Object.assign(v, { t, side: own & 1, own, lane: ln, ty: y, off, hp, lv, atk: atk & 1, star: atk & 2, slow: atk & 4, mv: Math.abs(y - v.y) > 0.1 }));
+    const v = view.get(id) || { y, seed: id * 0.7 }; view.set(id, Object.assign(v, { t, side: own & 1, own, lane: ln, ty: y, off, hp, lv, atk: atk & 1, star: atk & 2, big: atk & 8, slow: atk & 4, mv: Math.abs(y - v.y) > 0.1 }));
   }
   for (const id of view.keys()) if (!ids.has(id)) view.delete(id);
   for (const f of g.f) { shots.push({ f, t: 0 }); if (f[0] === 5 && f[4] === (flip() ? 1 : 0)) shake = 1; }
@@ -158,18 +158,20 @@ function hud() {
   const g = st.g, me = mySlot(), t = g.T;
   [0, 1].forEach(s => { const b = $('b' + s); b.firstChild.style.transform = `scaleX(${g.c[s] / g.cm})`; b.lastChild.textContent = g.c[s]; });
   text('clock', `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`);
-  if (st.ph === 1 && t >= G.LEN[g.len].sudden && warned < 1) { warned = 1; say('Nagła śmierć: zamki tracą dwa razy więcej!', 4000); }
+  if (st.ph === 1 && t >= G.LEN[g.len].sudden && warned < 1) { warned = 1; say('Końcówka: ciosy w zamek liczą się podwójnie!', 4000); }
   if (st.ph === 1 && t >= G.LEN[g.len].burn && warned < 2) { warned = 2; say('Zamki płoną!', 4000); }
   if (st.ph !== 1) return;
+  if (g.nw[2] !== news) { news = g.nw[2]; if (news) { sayWait = Date.now() + 5000; $('say').className = 'jack'; say(`SUPER AUGMENT! ${st.sl[g.nw[0]]?.[1] || 'Komputer'}: ${G.AUG[g.nw[1]][0]}`, 5000, true); sparks = 1; if (g.nw[0] !== me) beep([784, 659, 523], 0.15); } }
   const picking = me >= 0 && g.P[me][11].length > 0; $('panel').classList.toggle('hold', g.h > 0);
   text('pickT', picking ? `Wybierz augment (${g.h} s)` : `Pozostali wybierają augmenty (${g.h} s)`); show('picks', picking); show('reroll', picking);
   if (me < 0) return;
   const [gold, mine, ...r] = g.P[me], [offer, aug, cb] = r.slice(9), full = r[6] >= G.CAP;
-  text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + (aug.includes(0) ? 3 : 0)).replace('.', ',')}/s`);
+  text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + (aug.includes(0) ? 3 : 0) + (aug.includes(15) ? 4 : 0)).replace('.', ',')}/s`);
   if (cb[1] > combos) { combos = cb[1]; const c = G.COMBO[cb[0]]; say(`Combo: ${c.name}! ${c.tip}`); beep([440, 554, 659], 0.09); }
   const os = offer.join(); if (os !== offered) {
-    offered = os;
-    $('picks').replaceChildren(...offer.map(a => { const b = make('button'); b.append(make('b', G.AUG[a][0]), make('span', G.AUG[a][1])); b.onclick = () => { send(['a', a]); beep([600, 800], 0.08); show('offer', false); }; return b; }));
+    offered = os; if (offer.some(a => a >= G.SUPER)) { beep([523, 659, 784, 1047, 1319, 1568, 2093], 0.13); try { navigator.vibrate?.([80, 60, 80, 60, 300]); } catch {} } else if (offer.some(a => a >= G.LEGEND)) beep([523, 659, 784, 1047], 0.1);
+    $('picks').replaceChildren(...offer.map(a => { const b = make('button'); if (a >= G.LEGEND) { const top = a >= G.SUPER; b.className = top ? 'leg sup' : 'leg'; b.append(make('i', top ? 'SUPER!' : 'Legendarny!')); }
+      b.append(make('b', G.AUG[a][0]), make('span', G.AUG[a][1])); b.onclick = () => { send(['a', a]); beep([600, 800], 0.08); show('offer', false); }; return b; }));
   }
   text('reroll', `Losuj inne za ${G.REROLL} złota`); $('reroll').disabled = gold < G.REROLL;
   const as = aug.join(); if (as !== owned) { owned = as; comboList(aug); }
@@ -192,6 +194,7 @@ function tips(g, me, mine, gold, cb) {
 function spend(cost) { // pokaż wydane złoto od razu, zanim wróci stan od gospodarza
   const p = st?.g?.P[mySlot()]; if (!p || p[0] < cost) return false; p[0] -= cost; hud(); return true;
 }
+let news = 0, sayWait = 0, sparks = 0;
 let combos = 0, offered = '', owned = null;
 function comboList(aug) {
   const row = (a, b) => { const d = make('div'); d.append(make('b', a), make('span', b)); return d; };
@@ -256,8 +259,8 @@ function frame(now) {
     v.y += (v.ty - v.y) * Math.min(1, dt * 7); const X = lx(v.lane, v.y) + v.off * W / 135, Y = sy(v.y) + v.off * 0.5;
     things.push([v.t === 5 ? Y + 40 : Y, () => {
       if (v.star) Draw.el(c, '#ffc83d88', X, Y, 15 * S, 5 * S); if (v.slow) Draw.el(c, '#6cc7ff88', X, Y, 12 * S, 4 * S);
-      c.save(); c.translate(X, Y); c.scale(S * (1 + v.lv * 0.05) * (v.side ? -1 : 1), S * (1 + v.lv * 0.05)); Draw.unit(c, v.t, v.side, t + v.seed, v.atk, v.mv); c.restore();
-      if (v.hp < 100) Draw.hpbar(c, X, Y - (v.t > 2 ? 40 : 30) * S, v.hp, v.side, 18);
+      c.save(); c.translate(X, Y); const z = S * (1 + v.lv * 0.05) * (v.big ? 2.1 : 1); c.scale(z * (v.side ? -1 : 1), z); Draw.unit(c, v.t, v.side, t + v.seed, v.atk, v.mv); c.restore();
+      if (v.hp < 100) Draw.hpbar(c, X, Y - (v.big ? 84 : v.t > 2 ? 40 : 30) * S, v.hp, v.side, v.big ? 46 : 18);
       if (v.lv > 1) for (let i = 1; i < v.lv; i++) Draw.el(c, '#d99a00', X + (i - v.lv / 2) * 5, Y + 5, 2);
       if (st && v.own === mySlot() && st.m === 2) Draw.ln(c, '#ffb700', 2, X - 6, Y + 9, X + 6, Y + 9);
     }]);
@@ -268,15 +271,17 @@ function frame(now) {
     if (k < 3) {
       const at = z => [lx(l, y1 + (y2 - y1) * z), sy(y1) + (sy(y2) - sy(y1)) * z - 14 - Math.sin(Math.PI * z) * (k === 1 ? 50 : 12)], [X, Y] = at(q), [x2, yy] = at(Math.min(1, q + 0.08));
       if (k === 0) Draw.ln(c, '#3d2411', 2, X, Y, x2, yy); else if (k === 1) Draw.el(c, '#59616b', X, Y, 5 * S); else { Draw.el(c, '#ff7a1a', X, Y, 7 * S); Draw.el(c, '#ffe14d', X, Y, 4 * S); }
-    } else { const X = lx(l, y1) + (k === 3 || k === 6 ? y2 * W / 135 : 0), Y = sy(y1); c.globalAlpha = 1 - q; for (let i = 0; i < 6; i++) Draw.el(c, k === 6 ? '#ffb700' : k === 3 ? (i % 2 ? '#fff' : Draw.TEAM[s][0]) : i % 2 ? '#ffb347' : '#6b6462', X + Math.cos(i * 1.05) * 20 * q, Y - 10 + Math.sin(i * 1.05) * 12 * q - 8 * q, 5 * (1 - q) + 1); c.globalAlpha = 1; }
+    } else if (k === 8) { const X = lx(l, y1) + y2 * W / 135, Y = sy(y1); c.globalAlpha = 1 - q; Draw.ln(c, '#fff3a0', 5, X + 14, Y - 130, X - 8, Y - 70, X + 9, Y - 62, X, Y); Draw.ln(c, '#ffb700', 2, X + 14, Y - 130, X - 8, Y - 70, X + 9, Y - 62, X, Y); Draw.el(c, '#ffe14d', X, Y, 16 * q, 6 * q); c.globalAlpha = 1;
+    } else { const X = lx(l, y1) + (k === 3 || k === 6 ? y2 * W / 135 : 0), Y = sy(y1); c.globalAlpha = 1 - q; for (let i = 0; i < 6; i++) Draw.el(c, k === 6 ? '#ffb700' : k === 3 ? (i % 2 ? '#fff' : Draw.TEAM[s][0]) : i % 2 ? '#ffb347' : '#6b6462', X + Math.cos(i * 1.05) * (k === 7 ? 130 : 20) * q, Y - 10 + Math.sin(i * 1.05) * (k === 7 ? 70 : 12) * q - 8 * q, (k === 7 ? 16 : 5) * (1 - q) + 1); c.globalAlpha = 1; }
   }
+  if (sparks > 0) { sparks -= dt / 4; if (!calm) for (let i = 0; i < 40; i++) { const q = (i * 0.37 + t * 0.5) % 1; Draw.el(c, i % 3 ? '#ffc83d' : '#e2492f', (i * 0.618 % 1) * W, q * HH, 4, 7, t * 3 + i); } }
   if (!calm) for (const f of flakes) { const y = (f[1] + t * 0.03 * f[2]) % 1; Draw.el(c, '#ffffffd9', ((f[0] + Math.sin(t * 0.5 + f[1] * 9) * 0.02 + 1) % 1) * W, y * HH, f[2]); }
 }
 let demoSnap = G.snapshot(demo); for (let i = 0; i < 1000; i++) { G.step(demo, 0.05); demo.fx = []; } demoSnap = G.snapshot(demo); absorb(demoSnap); requestAnimationFrame(frame);
 cv.addEventListener('pointerdown', e => { if (st?.ph !== 1 || mySlot() < 0) return; const right = e.offsetX > W / 2; lane = right !== flip() ? 1 : 0; screens(); });
 
 // ---------- drobiazgi ----------
-let sayT; function say(m, ms = 2500) { $('say').firstChild.textContent = m; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => { $('say').style.opacity = 0; }, ms); }
+let sayT; function say(m, ms = 2500, top) { if (!top) { if (Date.now() < sayWait) return; $('say').className = ''; } $('say').firstChild.textContent = m; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => { $('say').style.opacity = 0; }, ms); }
 let muted = store('ob-mute') === '1', ac; function beep(notes, len) { if (muted) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + i * len; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, s); g.gain.exponentialRampToValueAtTime(0.001, s + len); o.connect(g).connect(ac.destination); o.start(s); o.stop(s + len); }); } catch {} }
 let hidAt = 0, lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => { if (st && !document.hidden) awake(); if (isHost && H && net) { if (document.hidden) hidAt = Date.now(); else { for (const p of H.people.values()) p.at = Date.now(); if (Date.now() - hidAt > 4000) net.wake?.(); } publish(); } });
