@@ -39,6 +39,7 @@ canvas{display:block}#cv{position:absolute;inset:0;width:100%;height:100%}
 #top{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 #gold{flex:1;font-size:25px;font-weight:800;color:var(--gold);line-height:1;font-variant-numeric:tabular-nums}
 #gold small{font-size:14px;color:var(--ink);opacity:.85;display:block;margin-top:3px}
+#gold.rush{background:var(--gold);color:#2b1d00;border-radius:10px;padding:5px 8px}#gold.rush small{color:#2b1d00;opacity:1}
 #top button[aria-pressed=true]{background:var(--snow);color:var(--pine)}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .card{background:var(--pine2);padding:5px 6px;min-height:68px;display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;text-align:left;line-height:1.1;font-size:14px;gap:3px;box-shadow:0 3px 0 #0a201c}
@@ -78,6 +79,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
   <h1>Zimowe oblężenie</h1>
   <div class="box">
    <label for="nick">Twoje imię</label><input id="nick" maxlength="12" autocomplete="off" placeholder="np. Kasia">
+   <button class="go" id="back" hidden></button>
    <button class="go" id="create">Stwórz grę</button>
    <div class="row" id="joinrow"><input id="joincode" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="Kod gry" aria-label="Kod gry"><button id="join">Dołącz</button></div>
    <button id="solo">Trening z komputerem</button>
@@ -100,5 +102,5 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <section class="screen" id="menu" hidden><h2>Menu</h2><p id="menuT"></p><button class="go" id="resume">Wracam do gry</button><button class="snd"></button><button class="leave" id="menuQ">Wyjdź z gry</button></section>
  <section class="screen" id="pause" hidden><h2>Pauza</h2><p id="pauseT" role="status"></p><button class="leave">Wyjdź z gry</button></section>
 </main>
-<script src="qrcode.js?v=6"></script><script src="game.js?v=6"></script><script src="draw.js?v=6"></script><script src="net.js?v=6"></script><script src="app.js?v=6"></script>
+<script src="qrcode.js?v=7"></script><script src="game.js?v=7"></script><script src="draw.js?v=7"></script><script src="net.js?v=7"></script><script src="app.js?v=7"></script>
 </body></html>

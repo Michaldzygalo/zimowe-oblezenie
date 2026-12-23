@@ -1,10 +1,38 @@
 {
 const $ = id => document.getElementById(id), G = Game, U = G.UNITS;
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
-const tabId = (() => { let v; try { v = sessionStorage.getItem('ob-id'); } catch {} v ||= Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('ob-id', v); } catch {} return v; })();
+let tabId = (() => { let v; try { v = sessionStorage.getItem('ob-id'); } catch {} v ||= Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('ob-id', v); } catch {} return v; })();
 let net = null, isHost = false, code = '', st = null, game = null, lane = 0, tab = 'u', seen = 0;
 let view = new Map(), shots = [], demo = G.create(2, [1, 1, 1, 1]), demoEnd = 0, shake = 0, warned = 0;
 const hashCode = () => /^#[a-z]{4}$/.test(location.hash) ? location.hash.slice(1) : '';
+
+// ---------- powrót do przerwanej gry ----------
+const last = () => { try { const l = JSON.parse(store('ob-last')); return l && Date.now() - l.at < 30 * 60000 ? l : null; } catch { return null; } };
+const forget = () => store('ob-last', '');
+let savedAt = 0;
+function remember(now) { // gospodarz zapisuje całą bitwę, gość tylko kod i swój numer
+  if (!st || (!now && Date.now() - savedAt < 2000)) return;
+  if (st.ph === 2) { savedAt = 0; forget(); return; }
+  savedAt = Date.now();
+  const l = { code, id: tabId, at: savedAt, solo: !net };
+  if (isHost) l.host = { ph: H.ph, m: H.m, d: H.d, l: H.l, seats: H.seats, n: H.n, people: [...H.people.values()], game: game && { ...game, fx: [], players: game.players.map(p => ({ ...p, hist: [] })) } };
+  store('ob-last', JSON.stringify(l));
+}
+async function goBack() {
+  const l = last(); if (!l) throw Error('Ta gra już się skończyła.');
+  tabId = l.id; try { sessionStorage.setItem('ob-id', tabId); } catch {}
+  if (!l.host) return joinGame(l.code);
+  const h = l.host, now = Date.now();
+  code = l.code; lastN = 0; game = h.game; isHost = true;
+  H = { ...newLobby(), ph: h.ph, m: h.m, d: h.d, l: h.l, seats: h.seats, n: h.n + 1000, slow: 0, people: new Map(h.people.map(p => [p.id, { ...p, at: now }])) };
+  if (!l.solo) for (;;) { // serwer może jeszcze przez chwilę pamiętać poprzednie połączenie
+    try { net = await Net.host(code, admit); break; } catch (e) {
+      if (e.taken && Date.now() - now < 25000) { await new Promise(ok => setTimeout(ok, 1500)); continue; }
+      isHost = false; H = game = null; throw e.taken ? Error('Ta gra jest już otwarta w innej karcie.') : e;
+    }
+  }
+  runHost(); if (net) showInvite(); publish();
+}
 
 // ---------- gospodarz: poczekalnia i symulacja ----------
 let H = null, loops = [];
@@ -41,11 +69,11 @@ const halted = () => (document.hidden && H.ph === 1) || (!net && !$('menu').hidd
 function publish() {
   const s = { v: 2, z: net && document.hidden && H.ph === 1 ? 1 : 0, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
   if (game) s.g = G.snapshot(game);
-  if (s.g && JSON.stringify(s).length > 3600) s.g.f = [];
-  net?.send(s); receive(s);
+  if (Net.inClaude && s.g && JSON.stringify(s).length > 3600) s.g.f = [];
+  net?.send(s); receive(s); remember();
 }
 function begin() {
-  game = G.create(H.m, H.seats.map(s => !s), H.d, H.l); H.ph = 1; publish(); awake();
+  game = G.create(H.m, H.seats.map(s => !s), H.d, H.l); if (Net.inClaude) game.cap = 20; H.ph = 1; publish(); awake();
 }
 function runHost() {
   let last = performance.now(), acc = 0;
@@ -82,24 +110,27 @@ function send(c) {
   queue = [...queue.slice(-5), [++seq, c]]; hello();
 }
 async function joinGame(c) {
+  const l = last(); if (l && l.code === c && !l.host) tabId = l.id; // ta sama osoba po ponownym zeskanowaniu
   code = c; isHost = false; queue = []; lastN = 0;
-  net = await Net.join(c, s => { if (s && s.v === 2) { if (s.x) { quit(); $('msg').textContent = 'Gospodarz zakończył grę.'; return; } seen = Date.now(); receive(s); lost(); } }, m => { if (!st) $('msg').textContent = m; else say(m); });
+  const my = ++session; // po wyjściu spóźnione wiadomości są ignorowane
+  net = await Net.join(c, s => { if (my !== session) return; if (s && s.v === 2) { if (s.x) { quit(); $('msg').textContent = 'Gospodarz wyszedł z gry. Jeśli wróci, stuknij „Wróć do gry”.'; return; } seen = Date.now(); receive(s); lost(); remember(); } }, m => { if (my !== session) return; if (!st) $('msg').textContent = m; else say(m); });
   loops = [setInterval(hello, 1500), setInterval(() => { lost(); if (st && Date.now() - Math.max(seen, poked) > 10000) { poked = Date.now(); net?.poke?.(); } }, 1000)];
   const route = () => { const i = net?.info?.(); return i ? ` Serwer łączący: ${i[0] ? 'działa' : 'brak'}. Droga zapasowa: ${i[1] ? 'działa' : 'brak'}.` : ''; };
-  setTimeout(() => { if (!st && net) $('msg').textContent = 'Szukam gry ' + code.toUpperCase() + '… Gospodarz musi mieć na ekranie stronę z kodem. Jeśli wyszedł, niech stworzy nową grę i wyśle nowy link.' + route(); }, 12000);
+  setTimeout(() => { if (my === session && !st) $('msg').textContent = 'Szukam gry ' + code.toUpperCase() + '… Gospodarz musi mieć na ekranie stronę z kodem. Jeśli wyszedł, niech stworzy nową grę i wyśle nowy link.' + route(); }, 12000);
   setTimeout(hello, 300); setTimeout(hello, 900);
 }
-let poked = 0;
+let poked = 0, session = 0;
 function lost() {
   const quiet = !!st && !isHost && Date.now() - seen > 3500, away = !!st && !isHost && !!st.z;
   show('pause', quiet || away);
   if (away || quiet) text('pauseT', away ? 'Gospodarz wyszedł z gry. Bitwa stoi i ruszy, gdy wróci.' : 'Brak kontaktu z telefonem gospodarza. Bitwa ruszy, gdy połączenie wróci.');
 }
 function quit() {
+  if (st?.ph === 1) remember(true); else forget();
   if (isHost) net?.send({ v: 2, x: 1 }); else hello({ bye: 1 });
   show('menu', false); show('pause', false);
-  loops.forEach(clearInterval); loops = []; const n = net; setTimeout(() => n?.close(), 300);
-  net = H = game = st = null; isHost = false; view.clear(); busy(false); $('msg').textContent = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch {} screens(); $('joinrow').hidden = false; $('create').textContent = 'Stwórz grę';
+  session++; loops.forEach(clearInterval); loops = []; const n = net; setTimeout(() => n?.close(), 300);
+  net = H = game = st = null; isHost = false; view.clear(); busy(false); $('msg').textContent = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch {} screens(); invited();
 }
 
 // ---------- stan -> ekran ----------
@@ -109,7 +140,7 @@ let lastPh = -1, lastN = 0;
 function receive(s) {
   if (st && s.n <= lastN) return; lastN = s.n;
   const old = st; st = s; if (s.ph !== 1) show('menu', false);
-  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); combos = s.g?.P[mySlot()]?.[13][1] || 0; tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
+  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); combos = s.g?.P[mySlot()]?.[13][1] || 0; news = s.g?.nw[2] || 0; tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
   if (s.g && s.ph > 0) absorb(s.g);
   if (s.ph !== lastPh) { lastPh = s.ph; if (s.ph === 2) beep(mySlot() % 2 === s.g.win ? [523, 659, 784] : [330, 262, 196], 0.22); }
   screens();
@@ -162,11 +193,12 @@ function hud() {
   if (st.ph === 1 && t >= G.LEN[g.len].burn && warned < 2) { warned = 2; say('Zamki płoną!', 4000); }
   if (st.ph !== 1) return;
   if (g.nw[2] !== news) { news = g.nw[2]; if (news) { sayWait = Date.now() + 5000; $('say').className = 'jack'; say(`SUPER AUGMENT! ${st.sl[g.nw[0]]?.[1] || 'Komputer'}: ${G.AUG[g.nw[1]][0]}`, 5000, true); sparks = 1; if (g.nw[0] !== me) beep([784, 659, 523], 0.15); } }
+  if (g.r && !rush) { say('Gorączka złota! Dochód ×2 dla wszystkich', 4000); beep([659, 784, 988], 0.09); } rush = g.r; $('gold').classList.toggle('rush', g.r > 0);
   const picking = me >= 0 && g.P[me][11].length > 0; $('panel').classList.toggle('hold', g.h > 0);
   text('pickT', picking ? `Wybierz augment (${g.h} s)` : `Pozostali wybierają augmenty (${g.h} s)`); show('picks', picking); show('reroll', picking);
   if (me < 0) return;
-  const [gold, mine, ...r] = g.P[me], [offer, aug, cb] = r.slice(9), full = r[6] >= G.CAP;
-  text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + (aug.includes(0) ? 3 : 0) + (aug.includes(15) ? 4 : 0)).replace('.', ',')}/s`);
+  const [gold, mine, ...r] = g.P[me], [offer, aug, cb] = r.slice(9), full = r[6] >= g.cap;
+  text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + G.income(mine) * (g.r ? 1 : 0) + (aug.includes(0) ? 3 : 0) + (aug.includes(15) ? 4 : 0)).replace('.', ',')}/s${g.r ? ` ×2 (${g.r} s)` : ''}${r[6] >= g.cap * 0.7 ? `, wojsko ${r[6]}/${g.cap}` : ''}`);
   if (cb[1] > combos) { combos = cb[1]; const c = G.COMBO[cb[0]]; say(`Combo: ${c.name}! ${c.tip}`); beep([440, 554, 659], 0.09); }
   const os = offer.join(); if (os !== offered) {
     offered = os; if (offer.some(a => a >= G.SUPER)) { beep([523, 659, 784, 1047, 1319, 1568, 2093], 0.13); try { navigator.vibrate?.([80, 60, 80, 60, 300]); } catch {} } else if (offer.some(a => a >= G.LEGEND)) beep([523, 659, 784, 1047], 0.1);
@@ -194,7 +226,7 @@ function tips(g, me, mine, gold, cb) {
 function spend(cost) { // pokaż wydane złoto od razu, zanim wróci stan od gospodarza
   const p = st?.g?.P[mySlot()]; if (!p || p[0] < cost) return false; p[0] -= cost; hud(); return true;
 }
-let news = 0, sayWait = 0, sparks = 0;
+let rush = 0, news = 0, sayWait = 0, sparks = 0;
 let combos = 0, offered = '', owned = null;
 function comboList(aug) {
   const row = (a, b) => { const d = make('div'); d.append(make('b', a), make('span', b)); return d; };
@@ -286,13 +318,17 @@ let muted = store('ob-mute') === '1', ac; function beep(notes, len) { if (muted)
 let hidAt = 0, lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => { if (st && !document.hidden) awake(); if (isHost && H && net) { if (document.hidden) hidAt = Date.now(); else { for (const p of H.people.values()) p.at = Date.now(); if (Date.now() - hidAt > 4000) net.wake?.(); } publish(); } });
 const nick = () => $('nick').value.trim() || 'Gracz';
-const busy = on => { for (const b of ['create', 'join', 'solo']) $(b).disabled = on; };
+const busy = on => { for (const b of ['create', 'join', 'solo', 'back']) $(b).disabled = on; };
 async function attempt(fn, m) { store('ob-nick', nick()); busy(true); $('msg').textContent = m; awake(); beep([440], 0.05); try { await fn(); } catch (e) { $('msg').textContent = e.message || 'Coś poszło nie tak. Spróbuj ponownie.'; busy(false); } }
 $('nick').value = store('ob-nick') || '';
 $('create').onclick = () => { const h = hashCode(); if (h && !$('create').dataset.own) attempt(() => joinGame(h), 'Łączę z grą…'); else attempt(() => hostGame(true), 'Tworzę grę…'); };
 $('join').onclick = () => { const c = $('joincode').value.trim().toLowerCase(); if (/^[a-z]{4}$/.test(c)) attempt(() => joinGame(c), 'Łączę z grą…'); else $('msg').textContent = 'Kod gry ma cztery litery.'; };
+$('back').onclick = () => attempt(goBack, 'Wracam do gry…');
+addEventListener('pagehide', () => remember(true));
+addEventListener('beforeunload', e => { if (st?.ph === 1) e.preventDefault(); });
 $('solo').onclick = () => attempt(() => hostGame(false), '');
-function invited() { if (st || net) return; const h = hashCode(); $('create').textContent = h ? 'Dołącz do gry ' + h.toUpperCase() : 'Stwórz grę'; $('joinrow').hidden = !!h; }
+function invited() { if (st || net) return; const h = hashCode(); $('create').textContent = h ? 'Dołącz do gry ' + h.toUpperCase() : 'Stwórz grę'; $('joinrow').hidden = !!h;
+  const l = last(); show('back', !!l); if (l) $('back').textContent = l.solo ? 'Wróć do treningu' : 'Wróć do gry ' + l.code.toUpperCase(); }
 addEventListener('hashchange', invited); invited();
 $('copy').onclick = async () => { const link = Net.url(code); if (navigator.share && !Net.inClaude) { try { await navigator.share({ title: 'Zimowe oblężenie', text: 'Dołącz do bitwy!', url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Skopiowano, wklej w wiadomość'; } catch { show('url', true); } };
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { H.m = +b.dataset.m; if (H.m === 1) H.seats[2] = H.seats[3] = null; publish(); });
@@ -301,7 +337,7 @@ document.querySelectorAll('#diff button').forEach(b => b.onclick = () => { H.d =
 $('start').onclick = begin; document.querySelectorAll('.leave').forEach(b => b.onclick = quit);
 const sound = () => document.querySelectorAll('.snd').forEach(b => { b.textContent = muted ? 'Dźwięk: wyłączony' : 'Dźwięk: włączony'; });
 document.querySelectorAll('.snd').forEach(b => b.onclick = () => { muted = !muted; store('ob-mute', muted ? '1' : '0'); sound(); beep([520], 0.08); }); sound();
-$('menuB').onclick = () => { text('menuT', !net ? 'Trening jest wstrzymany.' : isHost ? 'Bitwa trwa dalej. Jeśli wyjdziesz, gra skończy się dla wszystkich.' : 'Bitwa trwa dalej. Jeśli wyjdziesz, zastąpi cię komputer.'); show('menu', true); };
+$('menuB').onclick = () => { text('menuT', !net ? 'Trening jest wstrzymany.' : isHost ? 'Bitwa trwa dalej. Jeśli wyjdziesz, gra skończy się dla wszystkich.' : 'Bitwa trwa dalej. Jeśli wyjdziesz, zastąpi cię komputer, ale możesz wrócić.'); show('menu', true); };
 $('resume').onclick = () => show('menu', false);
 $('toLobby').onclick = () => { if (H) { H.ph = 0; game = null; publish(); } };
 $('again').onclick = () => { if (!H) return; begin(); };

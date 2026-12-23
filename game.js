@@ -9,7 +9,7 @@ const Game = (() => {
     { name: 'Katapulta', tip: '2,5× na mury', short: '2,5× na mury', hp: 130, dmg: 38, cd: 3, range: 40, speed: 5, cost: 160, splash: 7, shot: 1 },
     { name: 'Smok', tip: 'lata nad mieczami', short: 'lata', hp: 430, dmg: 44, cd: 0.9, range: 18, speed: 10, cost: 240, air: true, fly: true, splash: 6, shot: 2 },
   ];
-  const MAXLV = 5, MAXMINE = 8, MAXTOWER = 3, CAP = 20;
+  const MAXLV = 5, MAXMINE = 8, MAXTOWER = 3, CAP = 50; // jednostek na gracza naraz: tylko po to, żeby telefony nadążały
   // Długość gry: 0 normalna, 1 długa. pierwsze augmenty po 15 s, potem co every sekund do końca partii.
   const LEN = [{ hp: 1, sudden: 360, burn: 600, every: 80, bells: [0.5], wall: 1 }, { hp: 8, sudden: 780, burn: 1080, every: 100, bells: [0.75, 0.5, 0.25], wall: 2.2 }];
   const REROLL = 40;
@@ -49,6 +49,7 @@ const Game = (() => {
     { name: 'Smocza straż', seq: [1, 0, 5], tip: '+10% życia i obrażeń', hp: 1.1, dmg: 1.1 },
   ];
   const TOWER_Y = 36;
+  const CALM = 35, RUSH = 20; // Gorączka złota: po tylu sekundach bez ciosu w zamek dochód ×2 przez RUSH sekund
   const mult = lv => 1 + 0.3 * (lv - 1);
   const income = m => 4 + 2.5 * m;
   const mineCost = m => Math.round(70 * 1.55 ** (m - 1) / 5) * 5;
@@ -63,7 +64,7 @@ const Game = (() => {
   function create(mode, bots, diff = 1, len = 0) { // mode: 1 albo 2 graczy na stronę
     const max = (mode === 2 ? 3200 : 2000) * LEN[len].hp;
     return {
-      mode, diff, len, round: 0, hold: 0, news: [0, 0, 0], bells: [0, 0], time: 0, win: -1, nid: 1, max, castle: [max, max], ccd: [0, 0],
+      mode, diff, len, cap: CAP, round: 0, hold: 0, calm: -25, rush: 0, news: [0, 0, 0], bells: [0, 0], time: 0, win: -1, nid: 1, max, castle: [max, max], ccd: [0, 0],
       towers: [0, 1, 2, 3].map(i => ({ side: i >> 1, lane: i & 1, lv: 0, hp: 0, cd: 0 })),
       players: Array.from({ length: mode * 2 }, (_, i) => ({
         side: i & 1, gold: 120, mine: 1, lv: [1, 1, 1, 1, 1, 1], cd: 0, bot: !!bots[i], think: 1 + i * 0.3, sent: 0, kills: 0,
@@ -135,7 +136,7 @@ const Game = (() => {
     if (g.hold > 0 && k !== 'a' && k !== 'x') return false;
     if (k === 'u') {
       // Zapłata od razu; przy szybkim klikaniu jednostka czeka chwilę w kolejce.
-      if (!isInt(a, 6) || !isInt(b, 2) || p.line.length >= 3 || count(g, i) + p.line.length >= CAP || !pay(UNITS[a].cost)) return false;
+      if (!isInt(a, 6) || !isInt(b, 2) || p.line.length >= 3 || count(g, i) + p.line.length >= g.cap || !pay(UNITS[a].cost)) return false;
       p.line.push([a, b]); march(g, i); return true;
     }
     if (k === 'l') {
@@ -207,6 +208,7 @@ const Game = (() => {
       return;
     }
     g.time += dt;
+    if (g.rush > 0) { g.rush -= dt; g.calm = 0; } else if ((g.calm += dt) > CALM) g.rush = RUSH;
     if (g.time >= 15 + LEN[g.len].every * g.round) { g.round++; g.hold = PICK; g.players.forEach(p => deal(p, g.round)); return; }
     g.players.forEach((p, i) => {
       if (has(p, 0)) p.gold += 3 * dt;
@@ -215,7 +217,7 @@ const Game = (() => {
       if (has(p, 15)) p.gold += 4 * dt;
       if (has(p, 16) && (p.nest -= dt) <= 0) { p.nest = 40; spawn(g, i, 5, p.lane); }
       if (has(p, 12) && (p.luck -= dt) <= 0) { p.luck = 15; p.gold += Math.round(Math.random() * 100); }
-      p.gold = Math.min(9999, p.gold + income(p.mine) * dt * (p.bot ? g.diff : 1));
+      p.gold = Math.min(9999, p.gold + income(p.mine) * (g.rush > 0 ? 2 : 1) * dt * (p.bot ? g.diff : 1));
       p.cd -= dt; march(g, i);
       if (p.bot && (p.think -= dt) <= 0) { p.think = (0.8 + Math.random() * 0.8) / g.diff; think(g, i); }
     });
@@ -251,7 +253,7 @@ const Game = (() => {
         if (u.t === 4) dmg *= 2.5;
         if (wall) { wall.hp -= dmg; if (wall.hp <= 0) { wall.lv = 0; wall.hp = 0; fx(g, 4, u.lane, ty, 0, e); } }
         else {
-          g.castle[e] -= dmg * (g.time > LEN[g.len].sudden ? 2 : 1);
+          g.calm = 0; g.castle[e] -= dmg * (g.time > LEN[g.len].sudden ? 2 : 1);
           // Dzwon alarmowy: przy progach życia zamek odrzuca oblegających.
           const bell = LEN[g.len].bells[g.bells[e]];
           if (bell && g.castle[e] <= g.max * bell && g.castle[e] > 0) { g.bells[e]++; fx(g, 7, u.lane, baseY(e), 0, e); for (const v of g.units) if (v.side !== e && Math.abs(v.y - baseY(e)) < 60) v.hp = 0; }
@@ -306,7 +308,7 @@ const Game = (() => {
   // Zwięzły stan do wysłania (mieści się w 4 KB).
   function snapshot(g) {
     const s = {
-      T: Math.round(g.time), win: g.win, m: g.mode, len: g.len, h: Math.ceil(g.hold), nw: g.news, cm: g.max, c: g.castle.map(Math.ceil),
+      T: Math.round(g.time), win: g.win, m: g.mode, len: g.len, cap: g.cap, h: Math.ceil(g.hold), nw: g.news, r: Math.max(0, Math.ceil(g.rush)), cm: g.max, c: g.castle.map(Math.ceil),
       w: g.towers.map(w => [w.lv, w.lv ? Math.ceil(100 * w.hp / towerHp(w.lv)) : 0]),
       P: g.players.map((p, i) => [Math.floor(p.gold), p.mine, ...p.lv, count(g, i), p.sent, p.kills, p.offer, p.aug, p.combo]),
       u: g.units.map(u => [u.id, u.t, u.own, u.lane, Math.round(u.y * 10) / 10, Math.round(u.off), Math.ceil(100 * u.hp / u.max), u.lv, (u.atk > 0 ? 1 : 0) + (u.star ? 2 : 0) + (u.slow > 0 ? 4 : 0) + (u.big ? 8 : 0)]).flat(),
