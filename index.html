@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#12332d">
 <meta property="og:type" content="website"><meta property="og:locale" content="pl_PL">
 <meta property="og:title" content="Zimowe oblężenie: dołącz do bitwy!">
-<meta property="og:description" content="Gra na telefony, 1 na 1 albo 2 na 2. Wyślij wojsko, traf dobre combo i zburz zamek rywala. Bez instalacji i bez konta.">
+<meta property="og:description" content="Gra na telefony: 1 na 1, 2 na 2 albo razem na bossa. Wyślij wojsko, traf dobre combo i zburz zamek rywala. Bez instalacji i bez konta.">
 <meta property="og:url" content="https://michaldzygalo.github.io/zimowe-oblezenie/"><meta property="og:image" content="https://michaldzygalo.github.io/zimowe-oblezenie/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="Gra na telefony, 1 na 1 albo 2 na 2: wojsko, comba, augmenty i oblężenie zamku.">
@@ -68,6 +68,8 @@ label{font-weight:700}input{width:100%;border:2px solid var(--pine3);background:
 #slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #slots button{min-height:58px;text-align:left;line-height:1.15;overflow:hidden}#slots .s0{background:#2559a8}#slots .s1{background:#a93320}
 #slots .empty{opacity:.72}#slots .me{outline:3px solid var(--gold)}#slots small{display:block;font-weight:500}
+#era{width:100%;min-height:42px;margin-bottom:8px;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg,#8a6200 var(--p,0%),#0a201c 0);opacity:1}#era b{color:var(--gold);font-size:18px}#era:not(:disabled){background:linear-gradient(#ffd869,var(--gold));color:#2b1d00}#era:not(:disabled) b{color:#2b1d00}
+#boss{background:#a93320;border-radius:12px;padding:10px 14px;font-weight:700;text-align:center}#mode button,#world button{padding:8px 6px}
 .seg button[aria-pressed=true]{background:var(--snow);color:var(--pine)}
 p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -77,6 +79,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <div id="field"><canvas id="cv" aria-label="Pole bitwy. Dotknij ścieżki, żeby wybrać kierunek ataku."></canvas><button id="spell" hidden><canvas id="spellC" width="150" height="150"></canvas><span id="spellT"></span></button><div id="say" role="status"><span></span></div></div>
  <div id="panel">
   <div id="top"><div id="gold"><span>0</span><small></small></div><button id="tabU" aria-pressed="true">Wojsko</button><button id="tabL" aria-pressed="false">Ulepsz</button><button id="tabC" aria-pressed="false">Combo</button></div>
+  <button id="era" hidden><span id="eraT"></span><b id="eraC"></b></button>
   <div class="grid" id="send"></div><div class="grid" id="up" hidden></div><div id="combos" hidden></div>
  </div>
  <section class="screen" id="home">
@@ -93,9 +96,11 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <section class="screen" id="lobby" hidden>
   <h2 id="soloT">Trening</h2>
   <div id="invite" style="display:grid;gap:10px"><div id="qr"></div><p id="code"></p><button id="copy">Kopiuj link</button><p class="dim" id="url" hidden></p><p class="dim" id="netT"></p></div>
-  <div class="row seg" id="mode"><button data-m="1">1 na 1</button><button data-m="2">2 na 2</button></div>
+  <div class="row seg" id="mode"><button data-m="1">1 na 1</button><button data-m="2">2 na 2</button><button data-m="4">Na bossa</button></div>
+  <div class="row seg" id="world"><button data-w="0">Klasyczna</button><button data-w="1">Epoki (nowość)</button></div>
   <div class="row seg" id="len"><button data-l="0">Normalna, 5 min</button><button data-l="1">Długa, 9 min</button></div>
-  <div id="slots"></div>
+  <p class="dim" id="about"></p>
+  <div id="slots"></div><div id="boss">Boss</div>
   <div class="row seg" id="diff"><button data-d="0.7">Bot łatwy</button><button data-d="1">Średni</button><button data-d="1.35">Trudny</button></div>
   <div id="heroes" role="group" aria-label="Twój bohater"></div><p class="dim" id="heroT"></p>
   <button class="go" id="start">Zaczynamy</button>
@@ -107,5 +112,5 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <section class="screen" id="menu" hidden><h2>Menu</h2><p id="menuT"></p><button class="go" id="resume">Wracam do gry</button><button class="snd"></button><button class="leave" id="menuQ">Wyjdź z gry</button></section>
  <section class="screen" id="pause" hidden><h2>Pauza</h2><p id="pauseT" role="status"></p><button class="leave">Wyjdź z gry</button></section>
 </main>
-<script src="qrcode.js?v=9"></script><script src="game.js?v=9"></script><script src="draw.js?v=9"></script><script src="net.js?v=9"></script><script src="app.js?v=9"></script>
+<script src="qrcode.js?v=10"></script><script src="game.js?v=10"></script><script src="draw.js?v=10"></script><script src="net.js?v=10"></script><script src="app.js?v=10"></script>
 </body></html>
