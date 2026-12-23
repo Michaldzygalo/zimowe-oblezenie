@@ -267,7 +267,7 @@ const cards = U.map((d, t) => {
 });
 function paintCards(side, e = 2) { cards.forEach(({ cv }, t) => { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 126, 138); const s = t > 2 ? 2.7 : 3.9; c.setTransform(s, 0, 0, s, t === 5 ? 60 : t > 1 ? 52 : 60, 126); Draw.sprite(c, t, side, 0.2, 0, false, false, 0, 0.42, 0, e); }); }
 const ups = [
-  ...U.map((d, t) => ({ name: d.name, cmd: () => ['l', t], info: (m, r, g) => [r[t] < G.MAXLV ? G.upCost(t, r[t], G.kind(g.ag, r[14], t).cost) : null, `poz. ${r[t]}, ${G.kind(g.ag, r[14], t).tip}`] })),
+  ...U.map((d, t) => ({ name: d.name, cmd: () => ['l', t], info: (m, r, g) => [r[t] < G.MAXLV ? G.upCost(t, r[t], G.kind(g.ag, r[14], t).cost) : null, r[t] < G.MAXLV ? `poz. ${r[t]}, +30% życia i obrażeń` : `poz. ${r[t]}, najwyższy`] })),
   { name: 'Kopalnia', cmd: () => ['m'], info: (m, r, g) => { const cap = G.mineCap({ ages: g.ag, era: r[14] }); return [m < G.MAXMINE ? G.mineCost(m) : null, m >= cap && m < G.MAXMINE ? 'czeka na epokę' : `poz. ${m}, +2,5/s`, m >= cap]; } },
   { name: 'Wieża', cmd: () => ['t', lane], info: (m, r, g, s) => { const lv = g.w[s * 2 + lane][0]; return [lv < G.MAXTOWER ? G.towerCost(lv) : null, lv ? `poz. ${lv}, ta ścieżka` : 'na tej ścieżce']; } },
   { name: 'Naprawa', title: (g, s) => g.ag && g.z[s] < G.MAXZ ? 'Zamek' : 'Naprawa', cmd: () => { const g = st.g; return [g.ag && g.z[mySide()] < G.MAXZ ? 'z' : 'r']; }, info: (m, r, g, s) => g.ag && g.z[s] < G.MAXZ ? [G.castleCost(g.z[s]), `poz. ${g.z[s] + 1}, +25% życia`] : [G.REPAIR, g.c[s] < g.cm[s] ? `+${g.m === 4 ? 7 : 10}% zamku` : 'zamek cały', g.c[s] >= g.cm[s]] },
