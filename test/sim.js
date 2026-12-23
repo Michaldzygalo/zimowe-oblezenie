@@ -24,6 +24,12 @@ if(!part||part==="augmenty"){const w=G.AUG.map(()=>[0,0]);for(let i=0;i<900;i++)
 { // gorączka złota: po zastoju dochód x2, potem znowu zwykły
  const g=G.create(1,[]),p=g.players[0];g.round=99;const inc=()=>{const a=p.gold;G.step(g,.05);return p.gold-a};const base=inc();while(!(g.rush>0)&&g.time<200)G.step(g,.05);A(Math.abs(g.time-60)<1,'start '+g.time);A(Math.abs(inc()/base-2)<.01);for(let i=0;i<410;i++)G.step(g,.05);A(g.rush<=0);
 }
+for(const h of[0,1,2,3]){ // bohaterowie
+ const g=G.create(1,[],1,0,[h,0]),[p,e]=g.players;g.round=99;p.gold=e.gold=500;G.command(g,0,['u',0,0]);G.command(g,1,['u',0,0]);G.command(g,1,['u',0,1]);while(g.time<8)G.step(g,.05);
+ A(!G.command(g,0,['h',0]),'nienaładowany');p.charge=0;const eg=e.gold,pg=p.gold,foe=g.units.find(u=>u.side===1&&u.lane===0),oth=g.units.find(u=>u.side===1&&u.lane===1),me=g.units.find(u=>u.side===0),y=foe.y,hp=foe.hp;
+ A(!G.command(g,0,['h',2]));A(G.command(g,0,['h',0]));A(!G.command(g,0,['h',0]));for(let i=0;i<40;i++)G.step(g,.05);
+ if(h===0)A(foe.hp<hp-35&&oth.hp===oth.max);if(h===1)A(foe.y===y&&oth.y!==y);if(h===2)A(me.rage>0);if(h===3)A(p.gold-pg>80&&e.gold<eg);
+}
 { // super
  let n=0;for(let i=0;i<20000;i++){const g=G.create(1,[]);g.time=20;G.step(g,.05);n+=g.players[0].offer.some(a=>a>=G.SUPER)}console.log('losowania z super',(n/200).toFixed(1)+'%');A(n/200>1.6&&n/200<3.3);
  for(const a of[19,20,21]){const g=G.create(1,[]);g.castle[0]=500;g.players[0].offer=[a,1,2];g.hold=5;A(G.command(g,0,['a',a]));A.deepEqual(g.news,[0,a,1]);if(a===19)A(g.players[0].gold>1000&&g.players[0].mine===G.MAXMINE);if(a===20)A(g.units[0].big);if(a===21)A(g.castle[0]===g.max&&g.towers[0].lv===3&&g.towers[1].lv===3)}

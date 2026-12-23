@@ -49,6 +49,13 @@ const Game = (() => {
     { name: 'Smocza straż', seq: [1, 0, 5], tip: '+10% życia i obrażeń', hp: 1.1, dmg: 1.1 },
   ];
   const TOWER_Y = 36;
+  // Bohater: jedna moc na wybraną ścieżkę, ładuje się CHARGE sekund (pierwszy raz szybciej).
+  const CHARGE = 45, HERO = [
+    { name: 'Mag', spell: 'Deszcz ognia', tip: 'Trzy fale ognia parzą wrogów na wybranej ścieżce' },
+    { name: 'Królowa lodu', spell: 'Zamrożenie', tip: 'Wrogowie na wybranej ścieżce stoją przez 5 sekund i dostają 70% więcej obrażeń' },
+    { name: 'Dowódca', spell: 'Do ataku!', tip: 'Twoje wojsko na wybranej ścieżce przez 8 sekund biegnie szybciej i bije mocniej' },
+    { name: 'Skarbnik', spell: 'Skok na kasę', tip: 'Kradnie każdemu wrogowi część złota i dorzuca swoje' },
+  ];
   const CALM = 35, RUSH = 20; // Gorączka złota: po tylu sekundach bez ciosu w zamek dochód ×2 przez RUSH sekund
   const mult = lv => 1 + 0.3 * (lv - 1);
   const income = m => 4 + 2.5 * m;
@@ -61,14 +68,14 @@ const Game = (() => {
   const towerY = s => s ? TOWER_Y : L - TOWER_Y;
   const dir = s => s ? 1 : -1;
 
-  function create(mode, bots, diff = 1, len = 0) { // mode: 1 albo 2 graczy na stronę
+  function create(mode, bots, diff = 1, len = 0, heroes = []) { // mode: 1 albo 2 graczy na stronę
     const max = (mode === 2 ? 3200 : 2000) * LEN[len].hp;
     return {
-      mode, diff, len, cap: CAP, round: 0, hold: 0, calm: -25, rush: 0, news: [0, 0, 0], bells: [0, 0], time: 0, win: -1, nid: 1, max, castle: [max, max], ccd: [0, 0],
+      mode, diff, len, cap: CAP, round: 0, hold: 0, calm: -25, rush: 0, news: [0, 0, 0], cast: [0, 0], fires: [], bells: [0, 0], time: 0, win: -1, nid: 1, max, castle: [max, max], ccd: [0, 0],
       towers: [0, 1, 2, 3].map(i => ({ side: i >> 1, lane: i & 1, lv: 0, hp: 0, cd: 0 })),
       players: Array.from({ length: mode * 2 }, (_, i) => ({
         side: i & 1, gold: 120, mine: 1, lv: [1, 1, 1, 1, 1, 1], cd: 0, bot: !!bots[i], think: 1 + i * 0.3, sent: 0, kills: 0,
-        aug: [], offer: [], line: [], lane: i >> 1 & 1, heat: [0, 0], hist: [], combo: [0, 0], plan: [], luck: 15,
+        aug: [], offer: [], line: [], hero: heroes[i] ?? Math.random() * HERO.length | 0, charge: 30, lane: i >> 1 & 1, heat: [0, 0], hist: [], combo: [0, 0], plan: [], luck: 15,
       })),
       units: [], fx: [],
     };
@@ -127,6 +134,17 @@ const Game = (() => {
     combo(g, i, u);
   }
 
+  function castSpell(g, i, lane) {
+    const p = g.players[i]; p.charge = CHARGE; g.cast = [i, g.cast[1] + 1]; fx(g, 9, lane, p.hero, 0, p.side);
+    if (p.hero === 0) g.fires.push({ own: i, side: p.side, lane, left: 3, t: 0.4 });
+    if (p.hero === 1) for (const u of g.units) if (u.side !== p.side && u.lane === lane) u.ice = 5;
+    if (p.hero === 2) for (const u of g.units) if (u.side === p.side && u.lane === lane) u.rage = 8;
+    if (p.hero === 3) {
+      for (const e of g.players) if (e.side !== p.side) { const n = Math.min(e.gold * 0.25, 60 + g.time / 4) / g.mode; e.gold -= n; p.gold += n; }
+      p.gold += 30 + g.time / 8;
+    }
+  }
+
   // Zwraca true, gdy rozkaz został wykonany.
   function command(g, i, c) {
     const p = g.players[i];
@@ -139,6 +157,7 @@ const Game = (() => {
       if (!isInt(a, 6) || !isInt(b, 2) || p.line.length >= 3 || count(g, i) + p.line.length >= g.cap || !pay(UNITS[a].cost)) return false;
       p.line.push([a, b]); march(g, i); return true;
     }
+    if (k === 'h') { if (!isInt(a, 2) || p.charge > 0) return false; castSpell(g, i, a); return true; }
     if (k === 'l') {
       if (!isInt(a, 6) || p.lv[a] >= MAXLV || !pay(upCost(a, p.lv[a]))) return false;
       p.lv[a]++; return true;
@@ -169,6 +188,7 @@ const Game = (() => {
 
   function hurt(g, u, dmg, own) {
     if (u.hp <= 0) return;
+    if (u.ice > 0) dmg *= 1.7;
     if (has(g.players[u.own], 8)) dmg *= 0.82;
     if (own >= 0 && has(g.players[own], 13)) u.slow = 1.5;
     u.hp -= dmg;
@@ -218,12 +238,19 @@ const Game = (() => {
       if (has(p, 16) && (p.nest -= dt) <= 0) { p.nest = 40; spawn(g, i, 5, p.lane); }
       if (has(p, 12) && (p.luck -= dt) <= 0) { p.luck = 15; p.gold += Math.round(Math.random() * 100); }
       p.gold = Math.min(9999, p.gold + income(p.mine) * (g.rush > 0 ? 2 : 1) * dt * (p.bot ? g.diff : 1));
-      p.cd -= dt; march(g, i);
+      p.cd -= dt; p.charge -= dt; march(g, i);
       if (p.bot && (p.think -= dt) <= 0) { p.think = (0.8 + Math.random() * 0.8) / g.diff; think(g, i); }
     });
+    for (const f of g.fires) if ((f.t -= dt) <= 0) {
+      f.t = 0.7; f.left--;
+      for (const u of [...g.units]) if (u.side !== f.side && u.lane === f.lane && u.hp > 0) hurt(g, u, 17 * (1 + g.time / 240), f.own);
+    }
+    g.fires = g.fires.filter(f => f.left > 0);
     for (const u of g.units) {
+      if (u.ice > 0) { u.ice -= dt; continue; }
+      if (u.rage > 0) u.rage -= dt;
       const d = UNITS[u.t], e = 1 - u.side, p = g.players[u.own], range = d.range + (u.t === 1 && has(p, 5) ? 5 : 0);
-      const pace = (has(p, 9) ? 1.3 : 1) * (u.slow > 0 ? 0.6 : 1); u.slow -= dt;
+      const pace = (has(p, 9) ? 1.3 : 1) * (u.rage > 0 ? 1.35 : 1) * (u.slow > 0 ? 0.6 : 1); u.slow -= dt;
       u.cd -= dt * pace; u.atk -= dt;
       const foe = nearest(g, u.side, u.lane, u.y, range, d.air);
       const w = g.towers[e * 2 + u.lane];
@@ -232,7 +259,7 @@ const Game = (() => {
       if (!foe && !wall && !gate) { u.y += dir(u.side) * d.speed * u.spd * pace * dt; continue; }
       if (u.cd > 0) continue;
       u.cd = d.cd; u.atk = 0.3;
-      let dmg = d.dmg * mult(u.lv) * u.pow * storm(g, u), splash = d.splash;
+      let dmg = d.dmg * mult(u.lv) * u.pow * storm(g, u) * (u.rage > 0 ? 1.55 : 1), splash = d.splash;
       if (has(p, 17)) dmg *= 1.45;
       if (u.t === 1 && has(p, 5)) dmg *= 1.65;
       if (u.t === 5 && has(p, 7)) dmg *= 1.2;
@@ -281,6 +308,11 @@ const Game = (() => {
   // Bot. Trudność to: złoto (diff), jak często reaguje z głową (wit) i jak szybko decyduje.
   function think(g, i) {
     const p = g.players[i], s = p.side, wit = g.diff < 0.9 ? 0.3 : g.diff < 1.2 ? 0.75 : 1;
+    if (p.charge <= 0 && Math.random() < wit) {
+      const sum = (own, l) => g.units.reduce((a, u) => a + ((u.side === s) === own && u.lane === l && u.hp > 0 ? UNITS[u.t].cost : 0), 0), own = p.hero === 2;
+      const l = sum(own, 0) > sum(own, 1) ? 0 : 1;
+      if (p.hero === 3 || (sum(own, l) >= 160 && (p.hero === 0 || sum(!own, l) > 0 || own))) command(g, i, ['h', l]);
+    }
     if (p.plan.length) { if (command(g, i, ['u', p.plan[0], p.planLane])) { p.plan.shift(); p.think = 0.4; } else if (++p.wait > 6) p.plan = []; return; }
     const foes = g.units.filter(u => u.side !== s), smart = Math.random() < wit;
     const worth = (side, l) => g.units.reduce((a, u) => a + (u.side === side && u.lane === l ? UNITS[u.t].cost * mult(u.lv) * (0.4 + 0.6 * u.hp / u.max) : 0), 0);
@@ -308,15 +340,15 @@ const Game = (() => {
   // Zwięzły stan do wysłania (mieści się w 4 KB).
   function snapshot(g) {
     const s = {
-      T: Math.round(g.time), win: g.win, m: g.mode, len: g.len, cap: g.cap, h: Math.ceil(g.hold), nw: g.news, r: Math.max(0, Math.ceil(g.rush)), cm: g.max, c: g.castle.map(Math.ceil),
+      T: Math.round(g.time), win: g.win, m: g.mode, len: g.len, cap: g.cap, h: Math.ceil(g.hold), nw: g.news, sp: g.cast, r: Math.max(0, Math.ceil(g.rush)), cm: g.max, c: g.castle.map(Math.ceil),
       w: g.towers.map(w => [w.lv, w.lv ? Math.ceil(100 * w.hp / towerHp(w.lv)) : 0]),
-      P: g.players.map((p, i) => [Math.floor(p.gold), p.mine, ...p.lv, count(g, i), p.sent, p.kills, p.offer, p.aug, p.combo]),
-      u: g.units.map(u => [u.id, u.t, u.own, u.lane, Math.round(u.y * 10) / 10, Math.round(u.off), Math.ceil(100 * u.hp / u.max), u.lv, (u.atk > 0 ? 1 : 0) + (u.star ? 2 : 0) + (u.slow > 0 ? 4 : 0) + (u.big ? 8 : 0)]).flat(),
+      P: g.players.map((p, i) => [Math.floor(p.gold), p.mine, ...p.lv, count(g, i), p.sent, p.kills, p.offer, p.aug, p.combo, p.hero, Math.max(0, Math.ceil(p.charge))]),
+      u: g.units.map(u => [u.id, u.t, u.own, u.lane, Math.round(u.y * 10) / 10, Math.round(u.off), Math.ceil(100 * u.hp / u.max), u.lv, (u.atk > 0 ? 1 : 0) + (u.star ? 2 : 0) + (u.slow > 0 ? 4 : 0) + (u.big ? 8 : 0) + (u.ice > 0 ? 16 : 0) + (u.rage > 0 ? 32 : 0)]).flat(),
       f: g.fx,
     };
     g.fx = [];
     return s;
   }
-  return { L, UNITS, MAXLV, MAXMINE, MAXTOWER, CAP, LEN, AUG, COMBO, LEGEND, SUPER, PICK, REROLL, REPAIR, TOWER_Y, income, mineCost, upCost, towerCost, baseY, towerY, create, command, step, snapshot };
+  return { L, UNITS, MAXLV, MAXMINE, MAXTOWER, CAP, LEN, AUG, COMBO, HERO, CHARGE, LEGEND, SUPER, PICK, REROLL, REPAIR, TOWER_Y, income, mineCost, upCost, towerCost, baseY, towerY, create, command, step, snapshot };
 })();
 if (typeof module !== 'undefined') module.exports = Game;

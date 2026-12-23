@@ -35,6 +35,10 @@ button:active{transform:translateY(2px)}button:disabled{opacity:.58}
 canvas{display:block}#cv{position:absolute;inset:0;width:100%;height:100%}
 #say{position:absolute;left:12px;right:12px;top:44%;text-align:center;font-weight:800;font-size:20px;pointer-events:none;transition:opacity .4s;opacity:0}
 #say span{background:#12332dee;padding:7px 14px;border-radius:12px;display:inline-block}
+#spell{position:absolute;right:8px;bottom:8px;width:74px;height:84px;border-radius:18px;padding:0;background:conic-gradient(var(--gold) var(--p,0%),#0a201c 0);box-shadow:0 3px 10px #0006;opacity:1;z-index:1}
+#spellC{position:absolute;left:5px;top:5px;width:64px;height:58px;border-radius:13px 13px 0 0;background:var(--pine2);object-fit:contain}#spellT{position:absolute;left:5px;right:5px;bottom:5px;height:19px;line-height:19px;background:var(--pine);border-radius:0 0 13px 13px;font-size:14px;font-weight:800}
+#spell:disabled #spellC{filter:grayscale(.8) brightness(.75)}#spell:not(:disabled){animation:ready .8s infinite alternate}#spell:not(:disabled) #spellT{background:var(--gold);color:#2b1d00}@keyframes ready{to{box-shadow:0 0 0 4px var(--gold),0 0 24px var(--gold)}}
+#heroes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}#heroes button{padding:4px 2px 6px;font-size:14px;line-height:1.05;display:flex;flex-direction:column;align-items:center}#heroes canvas{width:58px;height:58px}#heroes button[aria-pressed=true]{background:var(--snow);color:var(--pine);box-shadow:0 0 0 3px var(--gold)}#start{position:sticky;bottom:0;z-index:1;flex:none;box-shadow:0 0 0 6px var(--pine)}
 #panel{padding:8px 10px 10px}
 #top{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 #gold{flex:1;font-size:25px;font-weight:800;color:var(--gold);line-height:1;font-variant-numeric:tabular-nums}
@@ -59,7 +63,7 @@ label{font-weight:700}input{width:100%;border:2px solid var(--pine3);background:
 .row{display:flex;gap:8px}.row>*{flex:1}
 #lobby,#end,#menu,#pause{background:var(--pine);gap:13px}#end,#menu,#pause{background:#12332df2;justify-content:center;text-align:center}
 #menu,#pause{z-index:4}#offer p{padding:14px 6px;font-size:18px}
-#qr{background:#fff;border-radius:16px;padding:12px;width:min(56vw,230px);margin:auto}#qr svg{display:block;width:100%}
+#qr{background:#fff;border-radius:16px;padding:12px;width:min(44vw,190px);margin:auto}#qr svg{display:block;width:100%}
 #code{font-size:30px;font-weight:800;letter-spacing:.14em;text-align:center;line-height:1;text-transform:uppercase}
 #slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #slots button{min-height:58px;text-align:left;line-height:1.15;overflow:hidden}#slots .s0{background:#2559a8}#slots .s1{background:#a93320}
@@ -70,7 +74,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
 </style></head><body>
 <main id="app">
  <div id="hud"><div class="bar" id="b0"><i></i><b></b></div><div id="clock">0:00</div><div class="bar" id="b1"><i></i><b></b></div><button id="menuB" aria-label="Menu"><i></i><i></i><i></i></button></div>
- <div id="field"><canvas id="cv" aria-label="Pole bitwy. Dotknij ścieżki, żeby wybrać kierunek ataku."></canvas><div id="say" role="status"><span></span></div></div>
+ <div id="field"><canvas id="cv" aria-label="Pole bitwy. Dotknij ścieżki, żeby wybrać kierunek ataku."></canvas><button id="spell" hidden><canvas id="spellC" width="150" height="150"></canvas><span id="spellT"></span></button><div id="say" role="status"><span></span></div></div>
  <div id="panel">
   <div id="top"><div id="gold"><span>0</span><small></small></div><button id="tabU" aria-pressed="true">Wojsko</button><button id="tabL" aria-pressed="false">Ulepsz</button><button id="tabC" aria-pressed="false">Combo</button></div>
   <div class="grid" id="send"></div><div class="grid" id="up" hidden></div><div id="combos" hidden></div>
@@ -93,6 +97,7 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
   <div class="row seg" id="len"><button data-l="0">Normalna, 5 min</button><button data-l="1">Długa, 9 min</button></div>
   <div id="slots"></div>
   <div class="row seg" id="diff"><button data-d="0.7">Bot łatwy</button><button data-d="1">Średni</button><button data-d="1.35">Trudny</button></div>
+  <div id="heroes" role="group" aria-label="Twój bohater"></div><p class="dim" id="heroT"></p>
   <button class="go" id="start">Zaczynamy</button>
   <p class="dim" id="hint"></p>
   <div class="row"><button class="snd"></button><button class="leave">Wyjdź</button></div>
@@ -102,5 +107,5 @@ p{margin:0}.dim{opacity:.85;font-size:16px;text-align:center}#url{overflow-wrap:
  <section class="screen" id="menu" hidden><h2>Menu</h2><p id="menuT"></p><button class="go" id="resume">Wracam do gry</button><button class="snd"></button><button class="leave" id="menuQ">Wyjdź z gry</button></section>
  <section class="screen" id="pause" hidden><h2>Pauza</h2><p id="pauseT" role="status"></p><button class="leave">Wyjdź z gry</button></section>
 </main>
-<script src="qrcode.js?v=7"></script><script src="game.js?v=7"></script><script src="draw.js?v=7"></script><script src="net.js?v=7"></script><script src="app.js?v=7"></script>
+<script src="qrcode.js?v=8"></script><script src="game.js?v=8"></script><script src="draw.js?v=8"></script><script src="net.js?v=8"></script><script src="app.js?v=8"></script>
 </body></html>

@@ -50,6 +50,19 @@ const Draw = (() => {
     if (t === 3) { const d = s ? 6 : 0; ln(c, '#ffc83d', 2.4, -2 + d, -7 + y, 20 + d, -11 + y); px(c, '#f4f7fa', 19 + d, -13 + y, 25 + d, -12 + y, 19.5 + d, -9 + y); }
   }
 
+  // Popiersie bohatera: stopy w (0,0), wysokość ok. 32.
+  function hero(c, i) {
+    const R = [['#6b3fa0', '#452570'], ['#8fd3f4', '#3f8fc0'], ['#d9a11e', '#8c6206'], ['#2f7d5b', '#1b4f39']][i];
+    px(c, R[0], -6, -14, 6, -14, 10, 0, -10, 0); px(c, R[1], -9.3, -3, 9.3, -3, 10, 0, -10, 0);
+    if (i === 1) { px(c, '#f4fbff', -7, -24, 7, -24, 8.5, -10, -8.5, -10); }
+    el(c, '#f3c49b', 0, -18, 6);
+    if (i === 0) { px(c, '#f2f2f2', -5.5, -17, 5.5, -17, 0, -5); px(c, R[1], -9, -21, 9, -21, 2, -38); el(c, '#ffc83d', 1, -28, 1.7); ln(c, '#7a4a25', 2, 12, 0, 12, -24); el(c, '#ff7a1a', 12, -26, 3.6); el(c, '#ffe14d', 12, -26, 1.8); }
+    if (i === 1) { px(c, '#f4fbff', -6, -22, 0, -20, 6, -22, 4, -25, -4, -25); px(c, '#ffc83d', -6, -23, -7, -31, -3, -27, 0, -33, 3, -27, 7, -31, 6, -23); ln(c, '#dff5ff', 2, 12, 0, 12, -22); px(c, '#6cc7ff', 12, -31, 16, -25, 12, -19, 8, -25); }
+    if (i === 2) { c.fillStyle = '#c9d0d8'; c.beginPath(); c.arc(0, -19, 7, Math.PI, 0); c.fill(); c.fillRect(-7, -20, 14, 2.4); px(c, '#e2492f', -2, -25, -10, -34, 6, -34, 3, -25); ln(c, '#7a4a25', 2, 12, 0, 12, -32); px(c, '#e2492f', 12, -32, 23, -28, 12, -23); }
+    if (i === 3) { px(c, R[1], -9, -21, 9, -21, 6, -24, 5, -31, -5, -31, -6, -24); c.fillStyle = '#ffc83d'; c.fillRect(-5.6, -25, 11.2, 2); px(c, '#5a3a24', -4, -15.5, 4, -15.5, 3, -13.5, -3, -13.5); el(c, '#b98350', 11, -5, 6, 5.5); ln(c, '#5a3a24', 2, 8, -10.5, 14, -10.5); el(c, '#ffc83d', 11, -5, 2.6); }
+    el(c, INK, -2.2, -18.5, 0.95); el(c, INK, 2.4, -18.5, 0.95);
+  }
+
   function pine(c, x, y, s) {
     el(c, '#3e4a6428', x + 3 * s, y, 9 * s, 3 * s); c.fillStyle = '#5b3519'; c.fillRect(x - 1.5 * s, y - 5 * s, 3 * s, 5 * s);
     for (const [h, w] of [[4, 10], [11, 8], [18, 6]]) { px(c, '#1c5a49', x - w * s, y - h * s, x + w * s, y - h * s, x, y - (h + 13) * s); px(c, '#fffdf7', x, y - (h + 13) * s, x + w * .5 * s, y - (h + 6) * s, x + w * .1 * s, y - (h + 7.5) * s, x - w * .5 * s, y - (h + 6) * s); }
@@ -79,5 +92,5 @@ const Draw = (() => {
     if (hp < 100) hpbar(c, 0, -h - 26, hp, side, 24); c.restore();
   }
   function hpbar(c, x, y, hp, side, w) { c.fillStyle = INK; c.fillRect(x - w / 2 - 1, y - 1, w + 2, 5); c.fillStyle = TEAM[side][0]; c.fillRect(x - w / 2, y, w * Math.max(0, hp) / 100, 3); }
-  return { unit, pine, castle, tower, hpbar, el, ln, px, TEAM };
+  return { unit, hero, pine, castle, tower, hpbar, el, ln, px, TEAM };
 })();
