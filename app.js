@@ -16,9 +16,9 @@ function admit(m) {
   if (!p) {
     if (H.people.size >= 16) return;
     p = { id: m.id, q: 0 }; H.people.set(m.id, p);
-    if (H.ph !== 1) {
+    { // w trakcie bitwy nowy gracz przejmuje miejsce komputera
       let i = H.seats.findIndex((s, k) => !s && k < active());
-      if (i < 0 && H.m === 1) { H.m = 2; i = H.seats.findIndex(s => !s); }
+      if (i < 0 && H.m === 1 && H.ph !== 1) { H.m = 2; i = H.seats.findIndex(s => !s); }
       if (i >= 0) H.seats[i] = m.id;
     }
   }
@@ -37,9 +37,9 @@ function order(id, c) {
   else if (game && H.ph === 1 && i >= 0) G.command(game, i, c);
 }
 const away = id => id !== tabId && Date.now() - (H.people.get(id)?.at || 0) > 8000;
-const halted = () => document.hidden || (!net && !$('menu').hidden); // gospodarz odszedł albo trening w menu
+const halted = () => (document.hidden && H.ph === 1) || (!net && !$('menu').hidden); // gospodarz odszedł albo trening w menu
 function publish() {
-  const s = { v: 2, z: net && document.hidden ? 1 : 0, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
+  const s = { v: 2, z: net && document.hidden && H.ph === 1 ? 1 : 0, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
   if (game) s.g = G.snapshot(game);
   if (s.g && JSON.stringify(s).length > 3600) s.g.f = [];
   net?.send(s); receive(s);
@@ -58,13 +58,14 @@ function runHost() {
     while (acc >= 0.05) { G.step(game, 0.05); acc -= 0.05; }
     if (game.win >= 0) H.ph = 2;
   }, 50), setInterval(() => {
+    if (net?.info && H.ph === 0) { const i = net.info(); text('netT', `Serwer łączący: ${i[0] ? 'działa' : 'brak'}. Droga zapasowa: ${i[1] ? 'działa' : 'brak'}.`); }
     if (halted()) return;
     if (H.ph !== 1) for (const [id] of H.people) if (away(id)) { const i = H.seats.indexOf(id); if (i >= 0) H.seats[i] = null; H.people.delete(id); }
     if (H.ph === 1 || ++H.slow % 4 === 0) publish();
   }, 120)];
 }
 async function hostGame(online) {
-  isHost = true; H = newLobby(); H.slow = 0; H.n = 0; game = null;
+  isHost = true; H = newLobby(); H.slow = 0; H.n = 0; game = null; lastN = 0;
   if (online) for (let n = 0; ; n++) {
     code = Array.from({ length: 4 }, () => 'abcdefghjkmnprstuwxyz'[Math.random() * 21 | 0]).join('');
     try { net = await Net.host(code, admit); break; } catch (e) { if (!e.taken || n > 4) { isHost = false; H = null; throw e; } }
@@ -81,11 +82,12 @@ function send(c) {
   queue = [...queue.slice(-5), [++seq, c]]; hello();
 }
 async function joinGame(c) {
-  code = c; isHost = false; queue = [];
+  code = c; isHost = false; queue = []; lastN = 0;
   net = await Net.join(c, s => { if (s && s.v === 2) { if (s.x) { quit(); $('msg').textContent = 'Gospodarz zakończył grę.'; return; } seen = Date.now(); receive(s); lost(); } }, m => { if (!st) $('msg').textContent = m; else say(m); });
   loops = [setInterval(hello, 1500), setInterval(() => { lost(); if (st && Date.now() - Math.max(seen, poked) > 10000) { poked = Date.now(); net?.poke?.(); } }, 1000)];
-  setTimeout(() => { if (!st && net) $('msg').textContent = 'Wciąż szukam gry. Czy gospodarz ma ją otwartą?'; }, 9000);
-  setTimeout(hello, 300);
+  const route = () => { const i = net?.info?.(); return i ? ` Serwer łączący: ${i[0] ? 'działa' : 'brak'}. Droga zapasowa: ${i[1] ? 'działa' : 'brak'}.` : ''; };
+  setTimeout(() => { if (!st && net) $('msg').textContent = 'Szukam gry ' + code.toUpperCase() + '… Gospodarz musi mieć na ekranie stronę z kodem. Jeśli wyszedł, niech stworzy nową grę i wyśle nowy link.' + route(); }, 12000);
+  setTimeout(hello, 300); setTimeout(hello, 900);
 }
 let poked = 0;
 function lost() {
@@ -105,9 +107,9 @@ const mySlot = () => st ? st.sl.findIndex(s => s && s[0] === tabId) : -1;
 const flip = () => mySlot() >= 0 && mySlot() % 2 === 1;
 let lastPh = -1, lastN = 0;
 function receive(s) {
-  if (s.n === lastN && st) return; lastN = s.n;
+  if (st && s.n <= lastN) return; lastN = s.n;
   const old = st; st = s; if (s.ph !== 1) show('menu', false);
-  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
+  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); combos = s.g?.P[mySlot()]?.[13][1] || 0; tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
   if (s.g && s.ph > 0) absorb(s.g);
   if (s.ph !== lastPh) { lastPh = s.ph; if (s.ph === 2) beep(mySlot() % 2 === s.g.win ? [523, 659, 784] : [330, 262, 196], 0.22); }
   screens();
@@ -146,7 +148,7 @@ function lobby() {
     b.className = 's' + i % 2 + (p ? '' : ' empty') + (p && p[0] === tabId ? ' me' : ''); b.textContent = p ? p[1] : 'Komputer';
     sm.textContent = p ? (p[0] === tabId ? 'to ty' : i % 2 ? 'czerwoni' : 'niebiescy') : 'dotknij, żeby usiąść'; b.append(sm); b.onclick = () => { if (!p) send(['sit', i]); }; return b;
   }));
-  text('hint', !net ? 'Puste miejsca zajmie komputer.' : isHost ? 'Puste miejsca zajmie komputer. Nie blokuj tego telefonu w trakcie gry, bo to on prowadzi bitwę.' : 'Czekamy, aż gospodarz zacznie.');
+  text('hint', !net ? 'Puste miejsca zajmie komputer.' : isHost ? 'Zostaw tę stronę na ekranie, bo ten telefon prowadzi grę. Puste miejsca zajmie komputer, ale kto dołączy później, przejmie je w trakcie bitwy.' : 'Czekamy, aż gospodarz zacznie.');
 }
 function showInvite() {
   const link = Net.url(code), q = qrcode(0, 'M'); q.addData(link); q.make();
@@ -276,8 +278,8 @@ cv.addEventListener('pointerdown', e => { if (st?.ph !== 1 || mySlot() < 0) retu
 // ---------- drobiazgi ----------
 let sayT; function say(m, ms = 2500) { $('say').firstChild.textContent = m; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => { $('say').style.opacity = 0; }, ms); }
 let muted = store('ob-mute') === '1', ac; function beep(notes, len) { if (muted) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + i * len; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, s); g.gain.exponentialRampToValueAtTime(0.001, s + len); o.connect(g).connect(ac.destination); o.start(s); o.stop(s + len); }); } catch {} }
-let lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (st && !document.hidden) awake(); if (isHost && H && net) publish(); });
+let hidAt = 0, lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (st && !document.hidden) awake(); if (isHost && H && net) { if (document.hidden) hidAt = Date.now(); else { for (const p of H.people.values()) p.at = Date.now(); if (Date.now() - hidAt > 4000) net.wake?.(); } publish(); } });
 const nick = () => $('nick').value.trim() || 'Gracz';
 const busy = on => { for (const b of ['create', 'join', 'solo']) $(b).disabled = on; };
 async function attempt(fn, m) { store('ob-nick', nick()); busy(true); $('msg').textContent = m; awake(); beep([440], 0.05); try { await fn(); } catch (e) { $('msg').textContent = e.message || 'Coś poszło nie tak. Spróbuj ponownie.'; busy(false); } }
