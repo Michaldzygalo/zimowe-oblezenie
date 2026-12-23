@@ -1,1 +1,10 @@
-# zimowe-oblezenie
+# Zimowe oblężenie
+
+Gra na telefony, 1 na 1 albo 2 na 2. Jedna osoba tworzy grę, reszta skanuje kod QR lub otwiera link.
+
+- `game.js`: silnik i balans (jednostki, augmenty, comba)
+- `net.js`: łączenie telefonów (PeerJS)
+- `draw.js`, `app.js`, `index.html`: grafika i ekrany
+- `node test/sim.js`: testy silnika
+
+Biblioteki: [PeerJS](https://github.com/peers/peerjs) 1.5.4 (MIT), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 (MIT).

@@ -1,0 +1,267 @@
+{
+const $ = id => document.getElementById(id), G = Game, U = G.UNITS;
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+const tabId = (() => { let v; try { v = sessionStorage.getItem('ob-id'); } catch {} v ||= Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('ob-id', v); } catch {} return v; })();
+let net = null, isHost = false, code = '', st = null, game = null, lane = 0, tab = 'u', seen = 0;
+let view = new Map(), shots = [], demo = G.create(2, [1, 1, 1, 1]), demoEnd = 0, shake = 0, warned = 0;
+const hashCode = () => /^#[a-z]{4}$/.test(location.hash) ? location.hash.slice(1) : '';
+
+// ---------- gospodarz: poczekalnia i symulacja ----------
+let H = null, loops = [];
+const newLobby = () => ({ ph: 0, m: 1, d: 1, l: 0, seats: [null, null, null, null], people: new Map() });
+const active = () => H.m * 2;
+function admit(m) {
+  if (!H || !m || typeof m.id !== 'string' || m.id.length > 12) return;
+  let p = H.people.get(m.id);
+  if (!p) {
+    if (H.people.size >= 16) return;
+    p = { id: m.id, q: 0 }; H.people.set(m.id, p);
+    if (H.ph !== 1) {
+      let i = H.seats.findIndex((s, k) => !s && k < active());
+      if (i < 0 && H.m === 1) { H.m = 2; i = H.seats.findIndex(s => !s); }
+      if (i >= 0) H.seats[i] = m.id;
+    }
+  }
+  p.n = String(m.n || 'Gracz').slice(0, 12);
+  if (p.k !== m.k) { p.k = m.k; p.at = Date.now(); }
+  if (m.bye) { const i = H.seats.indexOf(m.id); if (H.ph !== 1 && i >= 0) H.seats[i] = null; p.at = 0; if (H.ph !== 1) H.people.delete(m.id); return; }
+  for (const e of Array.isArray(m.q) ? m.q : []) if (Array.isArray(e) && e[0] > p.q) { p.q = e[0]; order(m.id, e[1]); }
+}
+function order(id, c) {
+  if (!Array.isArray(c)) return;
+  const i = H.seats.indexOf(id);
+  if (c[0] === 'sit') {
+    if (H.ph === 1 || !Number.isInteger(c[1]) || c[1] < 0 || c[1] >= active() || H.seats[c[1]]) return;
+    if (i >= 0) H.seats[i] = null; H.seats[c[1]] = id;
+  } else if (c[0] === 'stand') { if (H.ph !== 1 && i >= 0) H.seats[i] = null; }
+  else if (game && H.ph === 1 && i >= 0) G.command(game, i, c);
+}
+const away = id => id !== tabId && Date.now() - (H.people.get(id)?.at || 0) > 8000;
+function publish() {
+  const s = { v: 1, ph: H.ph, d: H.d, l: H.l, m: H.m, n: ++H.n || (H.n = 1), sl: H.seats.slice(0, active()).map(id => id ? [id, H.people.get(id)?.n || 'Gracz', away(id) ? 1 : 0] : 0) };
+  if (game) s.g = G.snapshot(game);
+  if (s.g && JSON.stringify(s).length > 3600) s.g.f = [];
+  net?.send(s); receive(s);
+}
+function begin() {
+  game = G.create(H.m, H.seats.map(s => !s), H.d, H.l); H.ph = 1; publish(); awake();
+}
+function runHost() {
+  let last = performance.now(), acc = 0;
+  loops = [setInterval(() => {
+    const now = performance.now(); acc = Math.min(1.5, acc + (now - last) / 1000); last = now;
+    if (H.ph !== 1) { acc = 0; return; }
+    game.players.forEach((p, i) => { p.bot = !H.seats[i] || away(H.seats[i]); });
+    while (acc >= 0.05) { G.step(game, 0.05); acc -= 0.05; }
+    if (game.win >= 0) H.ph = 2;
+  }, 50), setInterval(() => {
+    if (H.ph !== 1) for (const [id] of H.people) if (away(id)) { const i = H.seats.indexOf(id); if (i >= 0) H.seats[i] = null; H.people.delete(id); }
+    if (H.ph === 1 || ++H.slow % 4 === 0) publish();
+  }, 120)];
+}
+async function hostGame(online) {
+  isHost = true; H = newLobby(); H.slow = 0; H.n = 0; game = null;
+  if (online) for (let n = 0; ; n++) {
+    code = Array.from({ length: 4 }, () => 'abcdefghjkmnprstuwxyz'[Math.random() * 21 | 0]).join('');
+    try { net = await Net.host(code, admit); break; } catch (e) { if (!e.taken || n > 4) { isHost = false; H = null; throw e; } }
+  }
+  admit({ id: tabId, n: nick(), k: 1 }); runHost();
+  if (online) { showInvite(); publish(); } else begin();
+}
+
+// ---------- gracz ----------
+let queue = [], seq = Date.now(), beat = 0;
+const hello = extra => net?.send({ id: tabId, n: nick(), k: ++beat, q: queue, ...extra });
+function send(c) {
+  if (isHost) { order(tabId, c); if (H.ph !== 1) publish(); return; }
+  queue = [...queue.slice(-5), [++seq, c]]; hello();
+}
+async function joinGame(c) {
+  code = c; isHost = false; queue = [];
+  net = await Net.join(c, s => { if (s && s.v === 1) { seen = Date.now(); receive(s); } }, m => { if (!st) $('msg').textContent = m; else say(m); });
+  loops = [setInterval(hello, 1500), setInterval(() => { if (st && Date.now() - seen > 6000) say('Brak kontaktu z telefonem gospodarza…'); }, 2000)];
+  setTimeout(() => { if (!st && net) $('msg').textContent = 'Wciąż szukam gry. Czy gospodarz ma ją otwartą?'; }, 9000);
+  setTimeout(hello, 300);
+}
+function quit() {
+  if (!isHost) hello({ bye: 1 });
+  loops.forEach(clearInterval); loops = []; const n = net; setTimeout(() => n?.close(), 300);
+  net = H = game = st = null; isHost = false; view.clear(); busy(false); $('msg').textContent = ''; try { history.replaceState(null, '', location.pathname + location.search); } catch {} screens(); $('joinrow').hidden = false; $('create').textContent = 'Stwórz grę';
+}
+
+// ---------- stan -> ekran ----------
+const mySlot = () => st ? st.sl.findIndex(s => s && s[0] === tabId) : -1;
+const flip = () => mySlot() >= 0 && mySlot() % 2 === 1;
+let lastPh = -1, lastN = 0;
+function receive(s) {
+  if (s.n === lastN && st) return; lastN = s.n;
+  const old = st; st = s;
+  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
+  if (s.g && s.ph > 0) absorb(s.g);
+  if (s.ph !== lastPh) { lastPh = s.ph; if (s.ph === 2) beep(mySlot() % 2 === s.g.win ? [523, 659, 784] : [330, 262, 196], 0.22); }
+  screens();
+}
+function absorb(g) {
+  const ids = new Set();
+  for (let i = 0; i < g.u.length; i += 9) {
+    const [id, t, own, ln, y, off, hp, lv, atk] = g.u.slice(i, i + 9); ids.add(id);
+    const v = view.get(id) || { y, seed: id * 0.7 }; view.set(id, Object.assign(v, { t, side: own & 1, own, lane: ln, ty: y, off, hp, lv, atk: atk & 1, star: atk & 2, slow: atk & 4, mv: Math.abs(y - v.y) > 0.1 }));
+  }
+  for (const id of view.keys()) if (!ids.has(id)) view.delete(id);
+  for (const f of g.f) { shots.push({ f, t: 0 }); if (f[0] === 5 && f[4] === (flip() ? 1 : 0)) shake = 1; }
+  if (shots.length > 90) shots = shots.slice(-90);
+}
+const show = (id, on) => { $(id).hidden = !on; };
+const text = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
+function screens() {
+  const ph = st ? st.ph : -1, me = mySlot();
+  show('home', !st); show('lobby', ph === 0); show('end', ph === 2); show('hud', ph > 0); show('panel', ph === 1 && me >= 0); show('offer', ph === 1 && me >= 0 && st.g.P[me][11].length > 0);
+  if (ph === 0) lobby(); else sig = '';
+  if (ph > 0) hud();
+  if (ph === 2) {
+    const g = st.g; text('res', me < 0 ? (g.win ? 'Czerwoni wygrali' : 'Niebiescy wygrali') : me % 2 === g.win ? 'Zwycięstwo!' : 'Zamek padł');
+    text('stats', me < 0 ? '' : `Wysłane jednostki: ${g.P[me][9]}. Pokonani wrogowie: ${g.P[me][10]}. Comba: ${g.P[me][13][1]}.`); show('again', isHost); show('wait', !isHost);
+  }
+}
+let sig = '';
+function lobby() {
+  const s = JSON.stringify([st.sl, st.m, st.d, st.l]); if (s === sig) return; sig = s;
+  show('invite', !!net); show('mode', isHost); show('len', isHost);
+  document.querySelectorAll('#len button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.l === st.l)); show('diff', isHost && st.sl.some(x => !x)); show('start', isHost);
+  document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === st.m));
+  document.querySelectorAll('#diff button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.d === st.d));
+  $('slots').replaceChildren(...st.sl.map((p, i) => {
+    const b = document.createElement('button'), sm = document.createElement('small');
+    b.className = 's' + i % 2 + (p ? '' : ' empty') + (p && p[0] === tabId ? ' me' : ''); b.textContent = p ? p[1] : 'Komputer';
+    sm.textContent = p ? (p[0] === tabId ? 'to ty' : i % 2 ? 'czerwoni' : 'niebiescy') : 'dotknij, żeby usiąść'; b.append(sm); b.onclick = () => { if (!p) send(['sit', i]); }; return b;
+  }));
+  text('hint', isHost ? 'Puste miejsca zajmie komputer. Nie blokuj tego telefonu w trakcie gry, bo to on prowadzi bitwę.' : 'Czekamy, aż gospodarz zacznie.');
+}
+function showInvite() {
+  const link = Net.url(code), q = qrcode(0, 'M'); q.addData(link); q.make();
+  $('qr').innerHTML = q.createSvgTag({ scalable: true, margin: 0 }); text('code', code); text('url', link); show('url', false); $('copy').textContent = navigator.share && !Net.inClaude ? 'Wyślij link' : 'Kopiuj link';
+}
+function hud() {
+  const g = st.g, me = mySlot(), t = g.T;
+  [0, 1].forEach(s => { const b = $('b' + s); b.firstChild.style.transform = `scaleX(${g.c[s] / g.cm})`; b.lastChild.textContent = g.c[s]; });
+  text('clock', `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`);
+  if (st.ph === 1 && t >= G.LEN[g.len].sudden && warned < 1) { warned = 1; say('Nagła śmierć: zamki tracą dwa razy więcej!', 4000); }
+  if (st.ph === 1 && t >= G.LEN[g.len].burn && warned < 2) { warned = 2; say('Zamki płoną!', 4000); }
+  if (me < 0 || st.ph !== 1) return;
+  const [gold, mine, ...r] = g.P[me], [offer, aug, cb] = r.slice(9), full = r[6] >= G.CAP;
+  text2($('gold').firstChild, gold); text2($('gold').lastChild, `+${String(G.income(mine) + (aug.includes(0) ? 3 : 0)).replace('.', ',')}/s`);
+  if (cb[1] > combos) { combos = cb[1]; const c = G.COMBO[cb[0]]; say(`Combo: ${c.name}! ${c.tip}`); beep([440, 554, 659], 0.09); }
+  const os = offer.join(); if (os !== offered) {
+    offered = os;
+    $('picks').replaceChildren(...offer.map(a => { const b = make('button'); b.append(make('b', G.AUG[a][0]), make('span', G.AUG[a][1])); b.onclick = () => { send(['a', a]); beep([600, 800], 0.08); show('offer', false); }; return b; }));
+  }
+  text('reroll', `Losuj inne za ${G.REROLL} złota`); $('reroll').disabled = gold < G.REROLL;
+  const as = aug.join(); if (as !== owned) { owned = as; comboList(aug); }
+  cards.forEach((c, t) => { c.b.disabled = gold < U[t].cost || full; text2(c.lv, `poz. ${r[t]}`); });
+  ups.forEach(u => { const [cost, now] = u.info(mine, r, g, me % 2); u.b.disabled = cost === null || gold < cost; text2(u.cost, cost === null ? 'maks.' : cost); text2(u.now, now); });
+}
+let combos = 0, offered = '', owned = null;
+function comboList(aug) {
+  const row = (a, b) => { const d = make('div'); d.append(make('b', a), make('span', b)); return d; };
+  $('combos').replaceChildren(...aug.map(a => row(G.AUG[a][0], G.AUG[a][1])), ...G.COMBO.map(c => row(c.name, c.seq.map(t => U[t].name).join(' → ') + ': ' + c.tip)));
+}
+const text2 = (e, v) => { v = String(v); if (e.textContent !== v) e.textContent = v; };
+
+// ---------- karty ----------
+const make = (tag, txt) => Object.assign(document.createElement(tag), { textContent: txt || '' });
+const cards = U.map((d, t) => {
+  const b = make('button'), cv = make('canvas'), box = make('span', d.name), cost = make('em', d.cost), lv = make('small');
+  b.className = 'card'; cv.width = 126; cv.height = 138; box.append(cost, lv); b.append(cv, box); b.title = d.tip;
+  b.onclick = () => { send(['u', t, lane]); beep([300 + t * 40], 0.05); }; $('send').append(b); return { b, cv, lv };
+});
+function paintCards(side) { cards.forEach(({ cv }, t) => { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 126, 138); const s = t > 2 ? 2.7 : 3.9; c.setTransform(s, 0, 0, s, t === 5 ? 60 : t > 1 ? 52 : 60, 126); Draw.unit(c, t, side, 0.2, 0, false); }); }
+const ups = [
+  ...U.map((d, t) => ({ name: d.name, cmd: () => ['l', t], info: (m, r) => [r[t] < G.MAXLV ? G.upCost(t, r[t]) : null, `poz. ${r[t]}, ${d.tip}`] })),
+  { name: 'Kopalnia', cmd: () => ['m'], info: m => [m < G.MAXMINE ? G.mineCost(m) : null, `poz. ${m}, +2,5/s`] },
+  { name: 'Wieża', cmd: () => ['t', lane], info: (m, r, g, s) => { const lv = g.w[s * 2 + lane][0]; return [lv < G.MAXTOWER ? G.towerCost(lv) : null, lv ? `poz. ${lv}, ta ścieżka` : 'na tej ścieżce']; } },
+  { name: 'Naprawa', cmd: () => ['r'], info: (m, r, g, s) => [g.c[s] < g.cm ? G.REPAIR : null, '+10% zamku'] },
+].map(u => { const b = make('button'), box = make('span', u.name + ' '), cost = make('em'), now = make('small'); cost.style.display = 'inline'; b.className = 'card'; box.append(cost, now); b.append(box); b.onclick = () => { send(u.cmd()); beep([520, 700], 0.06); }; $('up').append(b); return { ...u, b, cost, now }; });
+function setTab(t) { tab = t; show('send', t === 'u'); show('up', t === 'l'); show('combos', t === 'c'); $('tabC').setAttribute('aria-pressed', t === 'c'); $('tabU').setAttribute('aria-pressed', t === 'u'); $('tabL').setAttribute('aria-pressed', t === 'l'); }
+$('tabU').onclick = () => setTab('u'); $('tabL').onclick = () => setTab('l'); $('tabC').onclick = () => setTab('c'); $('reroll').onclick = () => send(['x']);
+
+// ---------- pole bitwy ----------
+const cv = $('cv'), cx = cv.getContext('2d'); let W = 0, HH = 0, D = 1, bg = null, bgKey = '';
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const mirror = y => flip() ? y : G.L - y; // 0 = dół ekranu
+const sy = y => HH - 22 - mirror(y) / G.L * (HH - 22 - Math.min(96, HH * 0.2));
+const lx = (l, y) => { const a = Math.sin(Math.PI * Math.min(1, Math.max(0, y / G.L))), s = (l ? 1 : -1) * (flip() ? -1 : 1); return W / 2 + s * W * (0.1 + 0.17 * Math.sqrt(a)); };
+function background() {
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; const c = bg.getContext('2d'); c.scale(D, D);
+  c.fillStyle = '#f1eadc'; c.fillRect(0, 0, W, HH);
+  let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 26; i++) Draw.el(c, i % 2 ? '#fffaf0' : '#e2dbd3', rnd() * W, rnd() * HH, 30 + rnd() * 70, 8 + rnd() * 16);
+  for (const [col, w] of [['#cdbfa9', 0.155], ['#b9a68a', 0.125]]) for (const l of [0, 1]) { c.strokeStyle = col; c.lineWidth = W * w; c.lineCap = 'round'; c.beginPath(); for (let y = 0; y <= G.L; y += 4) c.lineTo(lx(l, y), sy(y)); c.stroke(); }
+  for (let i = 0; i < 110; i++) { const l = i & 1, y = rnd() * G.L; Draw.el(c, i % 3 ? '#a8947777' : '#efe6d6aa', lx(l, y) + (rnd() - 0.5) * W * 0.11, sy(y), 2 + rnd() * 5, 1.5); }
+  const trees = []; for (let i = 0; i < 200 && trees.length < 26; i++) { const x = rnd() * W, y = 60 + rnd() * (HH - 90), wy = G.L * (1 - (HH - 22 - y) / (HH - 110)); if ([0, 1].every(l => Math.abs(x - lx(l, wy)) > W * 0.115) && (Math.abs(x - W / 2) > 95 || (y > 135 && y < HH - 85))) trees.push([x, y, 0.65 + rnd() * 0.5]); }
+  trees.sort((a, b) => a[1] - b[1]).forEach(t => Draw.pine(c, ...t));
+}
+const flakes = Array.from({ length: 45 }, () => [Math.random(), Math.random(), 1 + Math.random() * 1.8]);
+let prev = performance.now(), painted = -1, demoT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - prev) / 1000), t = now / 1000; prev = now;
+  const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+  const live = st && st.ph > 0;
+  if (!st) { G.step(demo, dt); if (demo.win >= 0 && (demoEnd += dt) > 2) { demo = G.create(2, [1, 1, 1, 1]); demoEnd = 0; } if ((demoT += dt) > 0.12) { demoT = 0; demoSnap = G.snapshot(demo); absorb(demoSnap); } }
+  const g = live ? st.g : st ? null : demoSnap;
+  const key = [w, h, flip()].join(); if (key !== bgKey) { bgKey = key; W = w; HH = h; D = Math.min(2.5, devicePixelRatio || 1); cv.width = w * D; cv.height = h * D; background(); }
+  const side = flip() ? 1 : 0; if (painted !== side) { painted = side; paintCards(side); }
+  if (!g) return;
+  const c = cx, S = Math.min(1.35, W / 390) * (HH < 330 ? 0.8 : 1); shake = Math.max(0, shake - dt * 4);
+  c.setTransform(D, 0, 0, D, calm ? 0 : Math.sin(t * 70) * shake * 4, 0); c.drawImage(bg, 0, 0, W, HH);
+  if (st?.ph === 1 && mySlot() >= 0) for (let k = 0; k < 4; k++) { // strzałki wybranej ścieżki
+    const y0 = 46 + ((k * 14 + (calm ? 0 : t * 16)) % 56), y = flip() ? y0 : G.L - y0, X = lx(lane, y), Y = sy(y); c.globalAlpha = 0.9 - (y0 - 46) / 75; Draw.ln(c, '#ffb700', 6, X - 11, Y + 6, X, Y - 5, X + 11, Y + 6); c.globalAlpha = 1;
+  }
+  const cs = S * Math.min(1, HH / 400), far = flip() ? 0 : 1;
+  const things = [[sy(G.baseY(far)) + 6, () => Draw.castle(c, W / 2, sy(G.baseY(far)) + 6, far, g.c[far] / g.cm, t, cs)], [HH + 1, () => Draw.castle(c, W / 2, HH - 5, 1 - far, g.c[1 - far] / g.cm, t, cs)]];
+  g.w.forEach(([lv, hp], i) => { const s = i >> 1, y = G.towerY(s), X = lx(i & 1, y) + (lx(i & 1, y) > W / 2 ? 1 : -1) * W * 0.09, Y = sy(y); things.push([Y, () => Draw.tower(c, X, Y, s, lv, hp, t, S)]); });
+  for (const v of view.values()) {
+    v.y += (v.ty - v.y) * Math.min(1, dt * 7); const X = lx(v.lane, v.y) + v.off * W / 135, Y = sy(v.y) + v.off * 0.5;
+    things.push([v.t === 5 ? Y + 40 : Y, () => {
+      if (v.star) Draw.el(c, '#ffc83d88', X, Y, 15 * S, 5 * S); if (v.slow) Draw.el(c, '#6cc7ff88', X, Y, 12 * S, 4 * S);
+      c.save(); c.translate(X, Y); c.scale(S * (1 + v.lv * 0.05) * (v.side ? -1 : 1), S * (1 + v.lv * 0.05)); Draw.unit(c, v.t, v.side, t + v.seed, v.atk, v.mv); c.restore();
+      if (v.hp < 100) Draw.hpbar(c, X, Y - (v.t > 2 ? 40 : 30) * S, v.hp, v.side, 18);
+      if (v.lv > 1) for (let i = 1; i < v.lv; i++) Draw.el(c, '#d99a00', X + (i - v.lv / 2) * 5, Y + 5, 2);
+      if (st && v.own === mySlot() && st.m === 2) Draw.ln(c, '#ffb700', 2, X - 6, Y + 9, X + 6, Y + 9);
+    }]);
+  }
+  things.sort((a, b) => a[0] - b[0]).forEach(x => x[1]());
+  shots = shots.filter(s => (s.t += dt * (s.f[0] === 1 ? 1.6 : 3)) < 1);
+  for (const { f: [k, l, y1, y2, s], t: q } of shots) {
+    if (k < 3) {
+      const at = z => [lx(l, y1 + (y2 - y1) * z), sy(y1) + (sy(y2) - sy(y1)) * z - 14 - Math.sin(Math.PI * z) * (k === 1 ? 50 : 12)], [X, Y] = at(q), [x2, yy] = at(Math.min(1, q + 0.08));
+      if (k === 0) Draw.ln(c, '#3d2411', 2, X, Y, x2, yy); else if (k === 1) Draw.el(c, '#59616b', X, Y, 5 * S); else { Draw.el(c, '#ff7a1a', X, Y, 7 * S); Draw.el(c, '#ffe14d', X, Y, 4 * S); }
+    } else { const X = lx(l, y1) + (k === 3 || k === 6 ? y2 * W / 135 : 0), Y = sy(y1); c.globalAlpha = 1 - q; for (let i = 0; i < 6; i++) Draw.el(c, k === 6 ? '#ffb700' : k === 3 ? (i % 2 ? '#fff' : Draw.TEAM[s][0]) : i % 2 ? '#ffb347' : '#6b6462', X + Math.cos(i * 1.05) * 20 * q, Y - 10 + Math.sin(i * 1.05) * 12 * q - 8 * q, 5 * (1 - q) + 1); c.globalAlpha = 1; }
+  }
+  if (!calm) for (const f of flakes) { const y = (f[1] + t * 0.03 * f[2]) % 1; Draw.el(c, '#ffffffd9', ((f[0] + Math.sin(t * 0.5 + f[1] * 9) * 0.02 + 1) % 1) * W, y * HH, f[2]); }
+}
+let demoSnap = G.snapshot(demo); for (let i = 0; i < 1000; i++) { G.step(demo, 0.05); demo.fx = []; } demoSnap = G.snapshot(demo); absorb(demoSnap); requestAnimationFrame(frame);
+cv.addEventListener('pointerdown', e => { if (st?.ph !== 1 || mySlot() < 0) return; const right = e.offsetX > W / 2; lane = right !== flip() ? 1 : 0; screens(); });
+
+// ---------- drobiazgi ----------
+let sayT; function say(m, ms = 2500) { $('say').firstChild.textContent = m; $('say').style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => { $('say').style.opacity = 0; }, ms); }
+let ac; function beep(notes, len) { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + i * len; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.12, s); g.gain.exponentialRampToValueAtTime(0.001, s + len); o.connect(g).connect(ac.destination); o.start(s); o.stop(s + len); }); } catch {} }
+let lock; async function awake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st) awake(); });
+const nick = () => $('nick').value.trim() || 'Gracz';
+const busy = on => { for (const b of ['create', 'join', 'solo']) $(b).disabled = on; };
+async function attempt(fn, m) { store('ob-nick', nick()); busy(true); $('msg').textContent = m; awake(); beep([440], 0.05); try { await fn(); } catch (e) { $('msg').textContent = e.message || 'Coś poszło nie tak. Spróbuj ponownie.'; busy(false); } }
+$('nick').value = store('ob-nick') || '';
+$('create').onclick = () => { const h = hashCode(); if (h && !$('create').dataset.own) attempt(() => joinGame(h), 'Łączę z grą…'); else attempt(() => hostGame(true), 'Tworzę grę…'); };
+$('join').onclick = () => { const c = $('joincode').value.trim().toLowerCase(); if (/^[a-z]{4}$/.test(c)) attempt(() => joinGame(c), 'Łączę z grą…'); else $('msg').textContent = 'Kod gry ma cztery litery.'; };
+$('solo').onclick = () => attempt(() => hostGame(false), '');
+function invited() { if (st || net) return; const h = hashCode(); $('create').textContent = h ? 'Dołącz do gry ' + h.toUpperCase() : 'Stwórz grę'; $('joinrow').hidden = !!h; }
+addEventListener('hashchange', invited); invited();
+$('copy').onclick = async () => { const link = Net.url(code); if (navigator.share && !Net.inClaude) { try { await navigator.share({ title: 'Zimowe oblężenie', text: 'Dołącz do bitwy!', url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Skopiowano, wklej w wiadomość'; } catch { show('url', true); } };
+document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { H.m = +b.dataset.m; if (H.m === 1) H.seats[2] = H.seats[3] = null; publish(); });
+document.querySelectorAll('#len button').forEach(b => b.onclick = () => { H.l = +b.dataset.l; publish(); });
+document.querySelectorAll('#diff button').forEach(b => b.onclick = () => { H.d = +b.dataset.d; publish(); });
+$('start').onclick = begin; $('leave').onclick = quit;
+$('again').onclick = () => { if (!H) return; if (net) { H.ph = 0; game = null; publish(); } else begin(); };
+screens();
+}
