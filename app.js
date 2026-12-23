@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), G = Game, U = G.UNITS;
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 let tabId = (() => { let v; try { v = sessionStorage.getItem('ob-id'); } catch {} v ||= Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('ob-id', v); } catch {} return v; })();
 let net = null, isHost = false, code = '', st = null, game = null, lane = 0, tab = 'u', seen = 0;
-let view = new Map(), shots = [], demo = G.create(2, [1, 1, 1, 1]), demoEnd = 0, shake = 0, warned = 0;
+let view = new Map(), shots = [], fallen = [], demo = G.create(2, [1, 1, 1, 1]), demoEnd = 0, shake = 0, warned = 0;
 const hashCode = () => /^#[a-z]{4}$/.test(location.hash) ? location.hash.slice(1) : '';
 
 // ---------- powrót do przerwanej gry ----------
@@ -142,7 +142,7 @@ let lastPh = -1, lastN = 0;
 function receive(s) {
   if (st && s.n <= lastN) return; lastN = s.n;
   const old = st; st = s; if (s.ph !== 1) show('menu', false);
-  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); combos = s.g?.P[mySlot()]?.[13][1] || 0; news = s.g?.nw[2] || 0; casts = s.g?.sp[1] || 0; tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
+  if (s.ph === 1 && old?.ph !== 1) { view.clear(); shots = []; fallen = []; warned = 0; lane = 0; combos = 0; setTab('u'); awake(); combos = s.g?.P[mySlot()]?.[13][1] || 0; news = s.g?.nw[2] || 0; casts = s.g?.sp[1] || 0; tipAt = 0; say(mySlot() < 0 ? 'Oglądasz bitwę' : 'Dotknij ścieżki, żeby wybrać kierunek ataku', 5000); }
   if (s.g && s.ph > 0) absorb(s.g);
   if (s.ph !== lastPh) { lastPh = s.ph; if (s.ph === 2) beep(mySlot() % 2 === s.g.win ? [523, 659, 784] : [330, 262, 196], 0.22); }
   screens();
@@ -151,9 +151,9 @@ function absorb(g) {
   const ids = new Set();
   for (let i = 0; i < g.u.length; i += 9) {
     const [id, t, own, ln, y, off, hp, lv, atk] = g.u.slice(i, i + 9); ids.add(id);
-    const v = view.get(id) || { y, seed: id * 0.7 }; view.set(id, Object.assign(v, { t, side: own & 1, own, lane: ln, ty: y, off, hp, lv, atk: atk & 1, star: atk & 2, big: atk & 8, ice: atk & 16, rage: atk & 32, slow: atk & 4, mv: Math.abs(y - v.y) > 0.1 }));
+    const v = view.get(id) || { y, seed: id * 0.7 }; if (v.hp > hp) v.hit = 1; if ((atk & 1) && !v.atk) v.swing = 1; view.set(id, Object.assign(v, { t, side: own & 1, own, lane: ln, ty: y, off, hp, lv, atk: atk & 1, star: atk & 2, big: atk & 8, ice: atk & 16, rage: atk & 32, slow: atk & 4, mv: Math.abs(y - v.y) > 0.1 }));
   }
-  for (const id of view.keys()) if (!ids.has(id)) view.delete(id);
+  for (const [id, v] of view) if (!ids.has(id)) { if (v.px !== undefined && fallen.length < 45) fallen.push({ ...v, t0: 0 }); view.delete(id); }
   for (const f of g.f) { shots.push({ f, t: 0 }); if (f[0] === 5 && f[4] === (flip() ? 1 : 0)) shake = 1; }
   if (shots.length > 90) shots = shots.slice(-90);
 }
@@ -234,7 +234,7 @@ function spend(cost) { // pokaż wydane złoto od razu, zanim wróci stan od gos
   const p = st?.g?.P[mySlot()]; if (!p || p[0] < cost) return false; p[0] -= cost; hud(); return true;
 }
 let casts = 0, spellHero = -1;
-function portrait(cv, i) { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); const s = cv.width / 44; c.setTransform(s, 0, 0, s, cv.width / 2 - 2 * s, cv.height - 3 * s); Draw.hero(c, i); }
+function portrait(cv, i) { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); const s = cv.width / 44; c.setTransform(s, 0, 0, s, cv.width / 2 - 2 * s, cv.height - 3 * s); Draw.heroSprite(c, i); }
 const heroCards = G.HERO.map((h, i) => {
   const b = document.createElement('button'), cv = document.createElement('canvas'), n = document.createElement('span'); cv.width = 120; cv.height = 120; n.textContent = h.name; b.append(cv, n); portrait(cv, i);
   b.onclick = () => { hero = i; store('ob-hero', i); if (isHost) { admit({ id: tabId, n: nick(), k: Date.now(), b: i }); publish(); } else hello(); lobby(); }; $('heroes').append(b); return b;
@@ -254,7 +254,7 @@ const cards = U.map((d, t) => {
   b.className = 'card'; cv.width = 126; cv.height = 138; box.append(cost); b.append(cv, box, tip, lv); b.title = d.tip;
   b.onclick = () => { if (!spend(d.cost)) return; send(['u', t, lane]); beep([300 + t * 40], 0.05); }; $('send').append(b); return { b, cv, lv };
 });
-function paintCards(side) { cards.forEach(({ cv }, t) => { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 126, 138); const s = t > 2 ? 2.7 : 3.9; c.setTransform(s, 0, 0, s, t === 5 ? 60 : t > 1 ? 52 : 60, 126); Draw.unit(c, t, side, 0.2, 0, false); }); }
+function paintCards(side) { cards.forEach(({ cv }, t) => { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 126, 138); const s = t > 2 ? 2.7 : 3.9; c.setTransform(s, 0, 0, s, t === 5 ? 60 : t > 1 ? 52 : 60, 126); Draw.sprite(c, t, side, 0.2, 0, false); }); }
 const ups = [
   ...U.map((d, t) => ({ name: d.name, cmd: () => ['l', t], info: (m, r) => [r[t] < G.MAXLV ? G.upCost(t, r[t]) : null, `poz. ${r[t]}, ${d.tip}`] })),
   { name: 'Kopalnia', cmd: () => ['m'], info: m => [m < G.MAXMINE ? G.mineCost(m) : null, `poz. ${m}, +2,5/s`] },
@@ -271,15 +271,62 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const mirror = y => flip() ? y : G.L - y; // 0 = dół ekranu
 const sy = y => HH - 22 - mirror(y) / G.L * (HH - 22 - Math.min(96, HH * 0.2));
 const lx = (l, y) => { const a = Math.sin(Math.PI * Math.min(1, Math.max(0, y / G.L))), s = (l ? 1 : -1) * (flip() ? -1 : 1); return W / 2 + s * W * (0.1 + 0.17 * Math.sqrt(a)); };
-function background() {
+const pond = () => [W / 2, HH * 0.5, W * 0.13, HH * 0.085];
+function background() { // rysowane raz, więc może być bogate
   bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; const c = bg.getContext('2d'); c.scale(D, D);
-  c.fillStyle = '#f1eadc'; c.fillRect(0, 0, W, HH);
+  let g = c.createLinearGradient(0, 0, W * 0.6, HH); g.addColorStop(0, '#fff6e2'); g.addColorStop(0.5, '#eee8e0'); g.addColorStop(1, '#e6e4e3'); c.fillStyle = g; c.fillRect(0, 0, W, HH);
   let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
-  for (let i = 0; i < 26; i++) Draw.el(c, i % 2 ? '#fffaf0' : '#e2dbd3', rnd() * W, rnd() * HH, 30 + rnd() * 70, 8 + rnd() * 16);
-  for (const [col, w] of [['#cdbfa9', 0.155], ['#b9a68a', 0.125]]) for (const l of [0, 1]) { c.strokeStyle = col; c.lineWidth = W * w; c.lineCap = 'round'; c.beginPath(); for (let y = 0; y <= G.L; y += 4) c.lineTo(lx(l, y), sy(y)); c.stroke(); }
-  for (let i = 0; i < 110; i++) { const l = i & 1, y = rnd() * G.L; Draw.el(c, i % 3 ? '#a8947777' : '#efe6d6aa', lx(l, y) + (rnd() - 0.5) * W * 0.11, sy(y), 2 + rnd() * 5, 1.5); }
-  const trees = []; for (let i = 0; i < 200 && trees.length < 26; i++) { const x = rnd() * W, y = 60 + rnd() * (HH - 90), wy = G.L * (1 - (HH - 22 - y) / (HH - 110)); if ([0, 1].every(l => Math.abs(x - lx(l, wy)) > W * 0.115) && (Math.abs(x - W / 2) > 95 || (y > 135 && y < HH - 85))) trees.push([x, y, 0.65 + rnd() * 0.5]); }
+  for (let i = 0; i < 34; i++) { const x = rnd() * W, y = rnd() * HH, q = 30 + rnd() * 70; Draw.glow(c, x + 8, y + 9, q, '150,160,190', 0.3); Draw.glow(c, x, y, q * 0.95, '255,252,244', 0.85); } // zaspy
+  const [px, py, pw, ph] = pond(); // zamarznięty staw
+  Draw.el(c, '#ffffff', px, py + 1, pw + 7, ph + 6); Draw.el(c, '#8fa9c4', px, py, pw + 2, ph + 2);
+  g = c.createLinearGradient(px - pw, py - ph, px + pw, py + ph); g.addColorStop(0, '#d8f0fa'); g.addColorStop(0.5, '#a9d3ea'); g.addColorStop(1, '#7fb2d3'); Draw.el(c, g, px, py + 1.5, pw, ph);
+  c.save(); c.beginPath(); c.ellipse(px, py + 1.5, pw, ph, 0, 0, 7); c.clip(); c.globalAlpha = 0.6; for (const k of [-0.7, -0.35, 0.3]) Draw.ln(c, '#fff', 5, px + k * pw - 12, py + ph, px + k * pw + 22, py - ph); c.globalAlpha = 0.8; Draw.ln(c, '#eefaff', 1.2, px - pw * 0.5, py + ph * 0.2, px - pw * 0.1, py - ph * 0.1, px + pw * 0.15, py + ph * 0.35, px + pw * 0.6, py + ph * 0.1); Draw.ln(c, '#eefaff', 1, px - pw * 0.1, py - ph * 0.1, px + pw * 0.05, py - ph * 0.7); c.restore();
+  const road = (col, w, dx = 0, dy = 0, off = 0) => { for (const l of [0, 1]) { c.strokeStyle = col; c.lineWidth = W * w; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); for (let y = 0; y <= G.L; y += 3) c.lineTo(lx(l, y) + dx + off * W, sy(y) + dy); c.stroke(); } };
+  road('#7d86a038', 0.185, 3, 4); road('#fffdf6', 0.172, -1, -1); road('#8d7a60', 0.146); road('#b39c7c', 0.138, 0, 2); road('#c3ad8c', 0.1, -1, 2);
+  for (const o of [-0.028, 0.028]) road('#9c866955', 0.012, 0, 2, o); // koleiny
+  for (let i = 0; i < 260; i++) { const l = i & 1, y = rnd() * G.L, x = lx(l, y) + (rnd() - 0.5) * W * 0.125, Y = sy(y), q = 1 + rnd() * 2.6; if (i % 4 === 0) { Draw.el(c, '#6f5f4a66', x + 0.8, Y + 1, q, q * 0.6); Draw.el(c, '#d8c8ae', x, Y, q, q * 0.6); } else Draw.el(c, i % 3 ? '#8d776044' : '#fffaf077', x, Y, q * 2, q * 0.55); }
+  for (let i = 0; i < 9; i++) { const l = i & 1, y = 18 + i * 14.5, x = lx(l, y) + (i % 4 < 2 ? 1 : -1) * W * 0.088, Y = sy(y), q = 3 + rnd() * 4; Draw.glow(c, x + 3, Y + 2, q * 2.2, '57,69,104', 0.45); Draw.el(c, '#7c7f8c', x, Y, q * 1.3, q); Draw.el(c, '#a9abb5', x - q * 0.25, Y - q * 0.25, q, q * 0.65); Draw.el(c, '#fffdf7', x - q * 0.2, Y - q * 0.65, q * 0.85, q * 0.35); }
+  const trees = []; for (let i = 0; i < 260 && trees.length < 28; i++) {
+    const x = rnd() * W, y = 60 + rnd() * (HH - 90), wy = G.L * (1 - (HH - 22 - y) / (HH - 110));
+    if ([0, 1].every(l => Math.abs(x - lx(l, wy)) > W * 0.12) && (Math.abs(x - W / 2) > 95 || (y > 135 && y < HH - 85)) && ((x - px) / (pw + 14)) ** 2 + ((y - py - 8) / (ph + 20)) ** 2 > 1) trees.push([x, y, 0.75 + rnd() * 0.55]);
+  }
   trees.sort((a, b) => a[1] - b[1]).forEach(t => Draw.pine(c, ...t));
+  g = c.createRadialGradient(W / 2, HH * 0.45, Math.min(W, HH) * 0.35, W / 2, HH * 0.5, Math.max(W, HH) * 0.75); g.addColorStop(0, 'rgba(30,40,80,0)'); g.addColorStop(1, 'rgba(30,40,80,.17)'); c.fillStyle = g; c.fillRect(0, 0, W, HH);
+}
+// Jakość sama spada, gdy telefon nie nadąża, i nie wraca w tej samej sesji.
+let quality = 2, slow = 0, seenFrames = 0;
+function measure(dt) {
+  if (document.hidden) return; seenFrames++; slow += (Math.min(dt, 0.1) - slow) * 0.06;
+  if (seenFrames > 50 && slow > 0.027 && quality > 0) { quality--; seenFrames = 0; slow = 0; bgKey = ''; }
+}
+const UNITS_MELEE = [1, 0, 1, 1, 0, 0], rank = lv => lv >= 5 ? 2 : lv >= 3 ? 1 : 0;
+// Szyk: jednostki tej samej strony stoją w trzech kolumnach, jedna za drugą, zamiast w jednym punkcie. Tylko obraz, walka liczy się po staremu.
+function formation(dt) {
+  for (const l of [0, 1]) for (const s of [0, 1]) {
+    const row = [...view.values()].filter(v => v.lane === l && v.side === s).sort((a, b) => s ? b.y - a.y || a.seed - b.seed : a.y - b.y || a.seed - b.seed), cols = [null, null, null];
+    for (const v of row) {
+      const adv = s ? v.y : G.L - v.y, gap = v.big ? 20 : v.t > 2 ? 11 : 8;
+      if (v.col === undefined) v.col = Math.round(v.seed / 0.7) % 3;
+      const room = k => cols[k] === null ? 999 : cols[k] - adv;
+      if (room(v.col) < gap) { const best = [1, 0, 2].sort((a, b) => room(b) - room(a))[0]; if (room(best) > room(v.col) + 2) v.col = best; }
+      const pos = cols[v.col] === null ? adv : Math.max(adv - 26, Math.min(adv, cols[v.col] - gap)); cols[v.col] = pos;
+      const y = s ? pos : G.L - pos, x = (v.col - 1) * 7.2 + v.off * 0.15, k = Math.min(1, dt * 6);
+      if (v.px === undefined) { v.vy = y; v.vx = x; } else { v.vy += (y - v.vy) * k; v.vx += (x - v.vx) * k; }
+      v.px = lx(l, v.vy) + v.vx * W / 135; v.py = sy(v.vy) + (v.col === 1 ? 3 : 0);
+    }
+  }
+}
+// Licznik sił w rogach pola: liczba jednostek każdej strony, a pasek pokazuje, kto jest mocniejszy (koszt, poziom i życie).
+const share = [0.5, 0.5];
+function forces(c) {
+  for (const l of [0, 1]) {
+    const n = [0, 0], p = [0, 0]; for (const v of view.values()) if (v.lane === l) { n[v.side]++; p[v.side] += U[v.t].cost * (1 + 0.3 * (v.lv - 1)) * v.hp / 100 * (v.big ? 6 : 1); }
+    const all = p[0] + p[1]; share[l] += ((all ? p[0] / all : 0.5) - share[l]) * 0.12; if (!n[0] && !n[1]) continue;
+    const right = (l === 1) !== flip(), w = 96, x = right ? W - w - 8 : 8, y = 8, h = 25, m = x + 3 + (w - 6) * Math.min(0.78, Math.max(0.22, share[l]));
+    c.fillStyle = '#12332d'; c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, 8) : c.rect(x, y, w, h); c.fill();
+    c.fillStyle = '#3f83e6'; c.fillRect(x + 3, y + 3, m - x - 3, h - 6); c.fillStyle = '#e2492f'; c.fillRect(m, y + 3, x + w - 3 - m, h - 6); c.fillStyle = '#ffffff30'; c.fillRect(x + 3, y + 3, w - 6, 6); c.fillStyle = '#fff8ea'; c.fillRect(m - 1, y + 1, 2, h - 2);
+    c.font = '800 16px "Alegreya Sans",sans-serif'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(n[0], x + 8, y + h / 2 + 1); c.textAlign = 'right'; c.fillText(n[1], x + w - 8, y + h / 2 + 1);
+  }
 }
 const flakes = Array.from({ length: 45 }, () => [Math.random(), Math.random(), 1 + Math.random() * 1.8]);
 let prev = performance.now(), painted = -1, demoT = 0;
@@ -290,9 +337,11 @@ function frame(now) {
   const live = st && st.ph > 0;
   if (!st) { G.step(demo, dt); if (demo.win >= 0 && (demoEnd += dt) > 2) { demo = G.create(2, [1, 1, 1, 1]); demoEnd = 0; } if ((demoT += dt) > 0.12) { demoT = 0; demoSnap = G.snapshot(demo); absorb(demoSnap); } }
   const g = live ? st.g : st ? null : demoSnap;
-  const key = [w, h, flip()].join(); if (key !== bgKey) { bgKey = key; W = w; HH = h; D = Math.min(2.5, devicePixelRatio || 1); cv.width = w * D; cv.height = h * D; background(); }
+  const key = [w, h, flip()].join(); if (key !== bgKey) { bgKey = key; W = w; HH = h; D = Math.min([1, 1.6, 2.5][quality], devicePixelRatio || 1); Draw.setRes(D * Math.min(1.35, w / 390)); cv.width = w * D; cv.height = h * D; background(); }
   const side = flip() ? 1 : 0; if (painted !== side) { painted = side; paintCards(side); }
+  if (!st || st.ph !== 1 || g?.h > 0) Draw.warm(5);
   if (!g) return;
+  if (st?.ph === 1 && !g.h) measure(dt);
   const c = cx, S = Math.min(1.35, W / 390) * (HH < 330 ? 0.8 : 1); shake = Math.max(0, shake - dt * 4);
   c.setTransform(D, 0, 0, D, calm ? 0 : Math.sin(t * 70) * shake * 4, 0); c.drawImage(bg, 0, 0, W, HH);
   if (st?.ph === 1 && mySlot() >= 0) for (let k = 0; k < 4; k++) { // strzałki wybranej ścieżki
@@ -300,16 +349,26 @@ function frame(now) {
   }
   const cs = S * Math.min(1, HH / 400), far = flip() ? 0 : 1;
   const things = [[sy(G.baseY(far)) + 6, () => Draw.castle(c, W / 2, sy(G.baseY(far)) + 6, far, g.c[far] / g.cm, t, cs)], [HH + 1, () => Draw.castle(c, W / 2, HH - 5, 1 - far, g.c[1 - far] / g.cm, t, cs)]];
-  g.P.forEach((p, i) => { const s = i & 1, up = s === far, Y = up ? sy(G.baseY(far)) + 6 : HH - 5; things.push([Y + 0.5, () => { c.save(); c.translate(W / 2 + (g.m === 2 ? (i > 1 ? 30 : -30) : -30) * cs, Y - 27 * cs); c.scale(cs * 0.85, cs * 0.85); Draw.hero(c, p[14]); c.restore(); }]); });
+  g.P.forEach((p, i) => { const s = i & 1, up = s === far, Y = up ? sy(G.baseY(far)) + 6 : HH - 5; things.push([Y + 0.5, () => { c.save(); c.translate(W / 2 + (g.m === 2 ? (i > 1 ? 30 : -30) : -30) * cs, Y - 27 * cs); c.scale(cs * 0.85, cs * 0.85); Draw.heroSprite(c, p[14]); c.restore(); }]); });
   g.w.forEach(([lv, hp], i) => { const s = i >> 1, y = G.towerY(s), X = lx(i & 1, y) + (lx(i & 1, y) > W / 2 ? 1 : -1) * W * 0.09, Y = sy(y); things.push([Y, () => Draw.tower(c, X, Y, s, lv, hp, t, S)]); });
+  for (const v of view.values()) v.y += (v.ty - v.y) * Math.min(1, dt * 7);
+  formation(dt);
+  fallen = fallen.filter(v => (v.t0 += dt) < 1.3);
+  for (const v of fallen) things.push([v.py - 6, () => { // przewraca się i znika
+    const q = Math.min(1, v.t0 * 3.2), z = S * (1 + v.lv * 0.05) * (v.big ? 2.1 : 1), m = v.side ? -1 : 1;
+    c.save(); c.globalAlpha = Math.min(1, (1.3 - v.t0) * 2); c.translate(v.px - m * 9 * q, v.py - Math.sin(q * Math.PI) * 9 + (v.t === 5 ? 16 * q : 0)); c.rotate(-m * 1.45 * q * q); c.scale(z * m, z); Draw.sprite(c, v.t, v.side, v.seed, 0, false, !!v.big, rank(v.lv), 0, 1 - v.t0 * 5); c.restore(); c.globalAlpha = 1;
+  }]);
   for (const v of view.values()) {
-    v.y += (v.ty - v.y) * Math.min(1, dt * 7); const X = lx(v.lane, v.y) + v.off * W / 135, Y = sy(v.y) + v.off * 0.5;
+    v.hit = Math.max(0, (v.hit || 0) - dt * 4.5); v.swing = Math.max(0, (v.swing || 0) - dt * 3.6);
+    const up = v.side === far ? 1 : -1, sw = v.swing > 0 ? Math.sin((1 - v.swing) * Math.PI) : 0, X = v.px + (v.hit > 0.6 ? Math.sin(t * 90) * 1.5 : 0), Y = v.py + up * (UNITS_MELEE[v.t] ? 8 : -3) * sw - up * v.hit * 2.5;
     things.push([v.t === 5 ? Y + 40 : Y, () => {
       if (v.star) Draw.el(c, '#ffc83d88', X, Y, 15 * S, 5 * S); if (v.slow) Draw.el(c, '#6cc7ff88', X, Y, 12 * S, 4 * S);
-      c.save(); c.translate(X, Y); const z = S * (1 + v.lv * 0.05) * (v.big ? 2.1 : 1); c.scale(z * (v.side ? -1 : 1), z); Draw.unit(c, v.t, v.side, v.ice ? v.seed : t + v.seed, v.ice ? 0 : v.atk, v.mv && !v.ice); c.restore();
+      c.save(); c.translate(X, Y); const z = S * (1 + v.lv * 0.05) * (v.big ? 2.1 : 1); c.scale(z * (v.side ? -1 : 1), z); Draw.sprite(c, v.t, v.side, v.ice ? v.seed : t + v.seed, v.ice ? 0 : v.atk, v.mv && !v.ice, !!v.big, rank(v.lv), 1, quality ? v.hit : 0); c.restore();
+      if (UNITS_MELEE[v.t] && v.swing > 0.25 && !v.ice && quality) { const m = v.side ? -1 : 1, a = v.swing; c.save(); c.translate(X + m * 5 * S, Y - 11 * S + up * 9); c.scale(m, 1); c.globalAlpha = Math.min(1, a * 1.3); c.strokeStyle = '#fff'; c.lineWidth = 3.2 * S; c.lineCap = 'round'; c.beginPath(); c.arc(0, 0, 13 * S, -1.9 + (1 - a) * 1.6, -0.5 + (1 - a) * 1.8); c.stroke(); c.restore(); }
+      if (v.hit > 0.35 && quality && (view.size < 50 || v.col === 1)) { const a = (v.hit - 0.35) * 1.5, R = (1.4 - a) * 11 * S; Draw.glow(c, X, Y - 12 * S, 12 * S, '255,220,120', a); for (let i = 0; i < 5; i++) { const w = i * 1.26 + v.seed; Draw.ln(c, i % 2 ? '#fff' : '#ffb700', 2, X + Math.cos(w) * R * 0.6, Y - 12 * S + Math.sin(w) * R * 0.6, X + Math.cos(w) * R, Y - 12 * S + Math.sin(w) * R); } }
       if (v.ice) { c.globalAlpha = 0.55; Draw.px(c, '#9fe0ff', X - 13 * S, Y + 3, X - 11 * S, Y - 24 * S, X - 2 * S, Y - 33 * S, X + 10 * S, Y - 26 * S, X + 13 * S, Y + 3); c.globalAlpha = 1; Draw.ln(c, '#fff', 2, X - 7 * S, Y - 20 * S, X - 7 * S, Y - 8 * S); }
       if (v.rage) for (const k of [-1, 0, 1]) Draw.px(c, k ? '#ff7a1a' : '#ffe14d', X + k * 7 - 3, Y + 4, X + k * 7 + 3, Y + 4, X + k * 7, Y - 7 - Math.sin(t * 12 + k * 2) * 4);
-      if (v.hp < 100) Draw.hpbar(c, X, Y - (v.big ? 84 : v.t > 2 ? 40 : 30) * S, v.hp, v.side, v.big ? 46 : 18);
+      if (v.hp < 100) Draw.hpbar(c, X, Y - (v.big ? 84 : v.t > 2 ? 40 : 30) * S, v.hp, v.side, v.big ? 46 : 20);
       if (v.lv > 1) for (let i = 1; i < v.lv; i++) Draw.el(c, '#d99a00', X + (i - v.lv / 2) * 5, Y + 5, 2);
       if (st && v.own === mySlot() && st.m === 2) Draw.ln(c, '#ffb700', 2, X - 6, Y + 9, X + 6, Y + 9);
     }]);
@@ -319,17 +378,18 @@ function frame(now) {
   for (const { f: [k, l, y1, y2, s], t: q } of shots) {
     if (k < 3) {
       const at = z => [lx(l, y1 + (y2 - y1) * z), sy(y1) + (sy(y2) - sy(y1)) * z - 14 - Math.sin(Math.PI * z) * (k === 1 ? 50 : 12)], [X, Y] = at(q), [x2, yy] = at(Math.min(1, q + 0.08));
-      if (k === 0) Draw.ln(c, '#3d2411', 2, X, Y, x2, yy); else if (k === 1) Draw.el(c, '#59616b', X, Y, 5 * S); else { Draw.el(c, '#ff7a1a', X, Y, 7 * S); Draw.el(c, '#ffe14d', X, Y, 4 * S); }
+      if (k === 0) Draw.ln(c, '#3d2411', 2, X, Y, x2, yy); else if (k === 1) { const gy = sy(y1) + (sy(y2) - sy(y1)) * q; Draw.glow(c, X, gy, 9 * S, '29,34,51', 0.35); Draw.el(c, '#3c424c', X, Y, 5.6 * S); Draw.el(c, '#7a828e', X - 1, Y - 1, 4.2 * S); Draw.el(c, '#aab1bb', X - 2, Y - 2, 1.8 * S); } else { for (let i = 1; i < 4; i++) { const [a, b] = at(Math.max(0, q - i * 0.07)); Draw.glow(c, a, b, (12 - i * 2) * S, '255,120,30', 0.6 - i * 0.13); } Draw.glow(c, X, Y, 20 * S, '255,150,40', 0.8); Draw.el(c, '#ffe14d', X, Y, 4.5 * S); Draw.el(c, '#fffbe0', X, Y, 2.4 * S); }
     } else if (k === 9) {
       const path = (col, w) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); for (let y = 8; y <= G.L - 8; y += 4) c.lineTo(lx(l, y), sy(y)); c.stroke(); };
-      if (y1 === 0) for (let i = 0; i < 24; i++) { const z = q * 1.5 - i * 0.02 - (i % 3) * 0.12, X = lx(l, i * 6.5 + 6) + (i * 7 % 5 - 2) * 7, Y = sy(i * 6.5 + 6); if (z > 0 && z < 0.4) { Draw.ln(c, '#ff7a1a', 6, X + 40 * (0.4 - z), Y - 420 * (0.4 - z), X + 40 * (0.45 - z), Y - 420 * (0.5 - z)); Draw.el(c, '#ffe14d', X + 40 * (0.4 - z), Y - 420 * (0.4 - z), 6); } else if (z >= 0.4 && z < 0.7) { c.globalAlpha = (0.7 - z) * 3; Draw.el(c, '#ff7a1a', X, Y, 60 * (z - 0.35), 26 * (z - 0.35)); c.globalAlpha = 1; } }
+      if (y1 === 0) for (let i = 0; i < 24; i++) { const z = q * 1.5 - i * 0.02 - (i % 3) * 0.12, X = lx(l, i * 6.5 + 6) + (i * 7 % 5 - 2) * 7, Y = sy(i * 6.5 + 6); if (z > 0 && z < 0.4) { for (let j = 4; j >= 0; j--) Draw.glow(c, X + 40 * (0.4 + j * 0.022 - z), Y - 420 * (0.4 + j * 0.022 - z), 15 - j * 2, j ? '255,110,25' : '255,190,60', 0.95 - j * 0.16); Draw.el(c, '#fff3b0', X + 40 * (0.4 - z), Y - 420 * (0.4 - z), 4, 5); } else if (z >= 0.4 && z < 0.7) { c.globalAlpha = (0.7 - z) * 3; Draw.glow(c, X, Y, 90 * (z - 0.3), '255,120,30', 1); Draw.el(c, '#ffd23d', X, Y, 34 * (z - 0.35), 15 * (z - 0.35)); c.globalAlpha = 1; } }
       if (y1 === 1 || y1 === 2) { c.globalAlpha = 0.7 * (1 - q); path(y1 === 1 ? '#8fdcff' : '#ffb700', W * 0.14); c.globalAlpha = 1; }
       if (y1 === 3) { const a = sy(G.baseY(1 - s)) - 20, b = sy(G.baseY(s)) - 20; for (let i = 0; i < 14; i++) { const z = Math.min(1, Math.max(0, q * 1.7 - i * 0.05)); if (z > 0 && z < 1) { const X = W / 2 + Math.sin(z * Math.PI) * (i % 2 ? 50 : -50) + (i % 5 - 2) * 8, Y = a + (b - a) * z; Draw.el(c, '#a87400', X, Y, 6, 6); Draw.el(c, '#ffc83d', X - 1, Y - 1, 5, 5); } } }
     } else if (k === 8) { const X = lx(l, y1) + y2 * W / 135, Y = sy(y1); c.globalAlpha = 1 - q; Draw.ln(c, '#fff3a0', 5, X + 14, Y - 130, X - 8, Y - 70, X + 9, Y - 62, X, Y); Draw.ln(c, '#ffb700', 2, X + 14, Y - 130, X - 8, Y - 70, X + 9, Y - 62, X, Y); Draw.el(c, '#ffe14d', X, Y, 16 * q, 6 * q); c.globalAlpha = 1;
-    } else { const X = lx(l, y1) + (k === 3 || k === 6 ? y2 * W / 135 : 0), Y = sy(y1); c.globalAlpha = 1 - q; for (let i = 0; i < 6; i++) Draw.el(c, k === 6 ? '#ffb700' : k === 3 ? (i % 2 ? '#fff' : Draw.TEAM[s][0]) : i % 2 ? '#ffb347' : '#6b6462', X + Math.cos(i * 1.05) * (k === 7 ? 130 : 20) * q, Y - 10 + Math.sin(i * 1.05) * (k === 7 ? 70 : 12) * q - 8 * q, (k === 7 ? 16 : 5) * (1 - q) + 1); c.globalAlpha = 1; }
+    } else { const X = lx(l, y1) + (k === 3 || k === 6 ? y2 * W / 135 : 0), Y = sy(y1); c.globalAlpha = 1 - q; if (k === 7) Draw.glow(c, X, Y - 20, 170 * q + 30, '255,210,110', 0.9); else if (k !== 3 && k !== 6) Draw.glow(c, X, Y - 8, 26 * S, '255,190,90', 0.8); else if (k === 3) Draw.glow(c, X + 3, Y - 14 - 16 * q, 16 * S, '235,235,245', 0.9); for (let i = 0; i < 6; i++) Draw.el(c, k === 6 ? '#ffb700' : k === 3 ? (i % 2 ? '#fff' : Draw.TEAM[s][0]) : i % 2 ? '#ffb347' : '#6b6462', X + Math.cos(i * 1.05) * (k === 7 ? 130 : 20) * q, Y - 10 + Math.sin(i * 1.05) * (k === 7 ? 70 : 12) * q - 8 * q, (k === 7 ? 16 : 5) * (1 - q) + 1); c.globalAlpha = 1; }
   }
+  forces(c);
   if (sparks > 0) { sparks -= dt / 4; if (!calm) for (let i = 0; i < 40; i++) { const q = (i * 0.37 + t * 0.5) % 1; Draw.el(c, i % 3 ? '#ffc83d' : '#e2492f', (i * 0.618 % 1) * W, q * HH, 4, 7, t * 3 + i); } }
-  if (!calm) for (const f of flakes) { const y = (f[1] + t * 0.03 * f[2]) % 1; Draw.el(c, '#ffffffd9', ((f[0] + Math.sin(t * 0.5 + f[1] * 9) * 0.02 + 1) % 1) * W, y * HH, f[2]); }
+  if (!calm) for (const f of quality ? flakes : []) { const y = (f[1] + t * 0.03 * f[2]) % 1; Draw.el(c, '#ffffffd9', ((f[0] + Math.sin(t * 0.5 + f[1] * 9) * 0.02 + 1) % 1) * W, y * HH, f[2]); }
 }
 let demoSnap = G.snapshot(demo); for (let i = 0; i < 1000; i++) { G.step(demo, 0.05); demo.fx = []; } demoSnap = G.snapshot(demo); absorb(demoSnap); requestAnimationFrame(frame);
 cv.addEventListener('pointerdown', e => { if (st?.ph !== 1 || mySlot() < 0) return; const right = e.offsetX > W / 2; lane = right !== flip() ? 1 : 0; screens(); });
